@@ -1,0 +1,221 @@
+:root {
+  font-family: Inter, Arial, sans-serif;
+  background: #a3a99e;
+  color: #242c27;
+  font-synthesis: none;
+  --rail: #292e2a;
+  --rail-raised: #363c36;
+  --rail-ink: #f0f0e5;
+  --rail-muted: #b3bbb0;
+  --accent: #bb8637;
+  --accent-light: #e7bd6e;
+  --mono: 'IBM Plex Mono', Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input { font: inherit; }
+button { color: inherit; }
+a { color: inherit; text-underline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.workshop {
+  display: grid;
+  grid-template-columns: clamp(144px, 12.5vw, 184px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.rail {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--rail);
+  color: var(--rail-ink);
+  border-right: 1px solid #535a50;
+  min-width: 0;
+  min-height: 0;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.rail h2 {
+  margin: 0;
+  padding: 28px 20px 16px;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.part-scroll { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #666e63 transparent; }
+.part-group { margin: 0; padding: 0 8px 20px; }
+.part-group h3 { margin: 0; padding: 0 12px 8px; font-size: 11px; font-weight: 500; color: var(--rail-muted); }
+
+.part {
+  position: relative;
+  width: 100%;
+  height: 112px;
+  margin: 0 0 4px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 28px;
+  align-items: center;
+  justify-items: center;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  text-align: center;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+
+.part:focus-visible { outline-color: var(--accent-light); outline-offset: -2px; }
+.part:hover, .part[aria-pressed="true"] { background: var(--rail-raised); }
+.part[aria-pressed="true"]::before {
+  content: '';
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent-light);
+}
+.part[data-state="locked"], .part[data-state="fitted"] { cursor: pointer; }
+.part[data-dragging="true"] { cursor: grabbing; }
+.part img {
+  width: 124px;
+  max-width: 100%;
+  height: 80px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.part[data-state="locked"] img { opacity: 0.49; }
+.part[data-state="fitted"] img, .part[data-dragging="true"] img { opacity: 0.34; }
+.part-name { grid-row: 2; font-size: 12px; line-height: 14px; }
+.part[data-state="locked"] .part-name, .part[data-state="fitted"] .part-name { color: var(--rail-muted); }
+.part-mark { position: absolute; top: 8px; right: 8px; color: var(--rail-muted); }
+.part[data-state="fitted"] .part-mark { color: var(--accent-light); }
+
+.stage {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 46% 61%, #ebeadc 0%, #dfdfd0 27%, #c0c4b7 56%, transparent 81%),
+    linear-gradient(155deg, #858c83, #969e91 63%, #afb3a5);
+}
+.canvas { position: absolute; inset: 0; touch-action: none; }
+.canvas canvas { cursor: grab; }
+.canvas canvas:active, .stage[data-dragging="true"] canvas { cursor: grabbing; }
+
+.build-head {
+  position: absolute;
+  inset: 28px 16px auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.build-head h1 { margin: 0; font-size: 21px; font-weight: 600; line-height: 24px; text-align: center; }
+.progress { display: flex; align-items: center; width: min(240px, 88%); gap: 12px; }
+.progress progress {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 5px;
+  border: 0;
+  border-radius: 2px;
+  background: #535e544d;
+  color: #8c571d;
+  overflow: hidden;
+}
+.progress progress::-webkit-progress-bar { background: #535e544d; }
+.progress progress::-webkit-progress-value { background: #8c571d; }
+.progress progress::-moz-progress-bar { background: #8c571d; }
+.progress span { min-width: 38px; text-align: right; font: 400 12px/16px var(--mono); font-variant-numeric: tabular-nums; }
+
+.stage-note {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: max(60px, calc(48px + env(safe-area-inset-bottom)));
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+.stage-note p { margin: 0; max-width: 360px; font-size: 13px; line-height: 20px; }
+.stage-note button, .stage-note label { pointer-events: auto; }
+.part-color, .rebuild, .keyboard-fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #626b5e70;
+  border-radius: 4px;
+  background: #e4e6d9;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rebuild:hover { background: #f0f1e6; }
+.part-color input {
+  border: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.keyboard-fit:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.credit {
+  position: absolute;
+  right: 16px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  font-size: 10px;
+  color: #2b342b;
+}
+.credit a:hover { color: #141b16; }
+
+@media (max-width: 640px) {
+  .workshop { grid-template-columns: 104px minmax(0, 1fr); }
+  .rail h2 { padding: 20px 12px 12px; font-size: 16px; }
+  .part-group { padding: 0 4px 16px; }
+  .part-group h3 { padding: 0 8px 8px; font-size: 10px; }
+  .part { height: 96px; padding: 4px; }
+  .part img { width: 92px; height: 64px; }
+  .part-name { font-size: 11px; line-height: 13px; }
+  .part-mark { top: 6px; right: 6px; }
+  .build-head { inset: 22px 8px auto; gap: 8px; }
+  .build-head h1 { font-size: 17px; line-height: 22px; }
+  .progress { width: min(176px, 86%); gap: 8px; }
+  .progress span { font-size: 11px; min-width: 32px; }
+  .stage-note { inset-inline: 12px; }
+  .stage-note p { font-size: 12px; }
+  .credit { right: 12px; }
+}
+
+@media (max-height: 420px) and (orientation: landscape) {
+  .build-head { top: 8px; gap: 4px; }
+  .build-head h1 { font-size: 16px; }
+  .stage-note { bottom: 20px; }
+  .credit { bottom: 5px; }
+}
