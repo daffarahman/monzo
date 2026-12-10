@@ -3,7 +3,7 @@ import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { DoubleSide, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { IDS, PRIMER, missingParts } from './kit.js';
+import { IDS, PRIMER } from './kit.js';
 import { renderThumbnails } from './thumbnails.js';
 
 const MODEL_URL = import.meta.env.BASE_URL + 'kit/shuttle-carrier-kit.glb';
@@ -87,7 +87,7 @@ function InstalledPart({ part, color, selected, drop, reduced, onPick }) {
   );
 }
 
-function Model({ kit, selected, dragId, lastFit, reduced, interaction, onThumbnails, onFit, onSelect }) {
+function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, actions, interaction, onThumbnails }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
   const { camera, gl, invalidate } = useThree();
   const cameraApi = useRef();
@@ -113,8 +113,6 @@ function Model({ kit, selected, dragId, lastFit, reduced, interaction, onThumbna
   const ndc = useMemo(() => new Vector2(), []);
   const plane = useMemo(() => new Plane(), []);
   const normal = useMemo(() => new Vector3(), []);
-  const target = selected && !kit.fitted.includes(selected) ? selected : null;
-  const locked = target && missingParts(target, kit.fitted).length > 0;
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts)));
@@ -193,16 +191,17 @@ function Model({ kit, selected, dragId, lastFit, reduced, interaction, onThumbna
       {kit.fitted.map((id) => (
         <InstalledPart key={id} part={parts[id]} color={kit.paint[id] || PRIMER} selected={id === selected}
           drop={lastFit?.id === id ? lastFit : null} reduced={reduced} onPick={(event) => {
-            if (target && !locked && hit(target, event.clientX, event.clientY, gl.domElement.getBoundingClientRect())) onFit(target);
-            else onSelect(id);
+            const { fitTarget: target, fit, pick } = actions.current;
+            if (target && hit(target, event.clientX, event.clientY, gl.domElement.getBoundingClientRect())) fit(target);
+            else pick(id);
           }} />
       ))}
-      {target && !locked && (
-        <mesh position={parts[target].position} geometry={parts[target].geometry} visible={Boolean(dragId && preview)}
+      {fitTarget && (
+        <mesh position={parts[fitTarget].position} geometry={parts[fitTarget].geometry} visible={Boolean(dragId && preview)}
           onClick={(event) => {
-            if (event.delta > 6) return;
+            if (event.delta > 6 || fitTarget !== actions.current.fitTarget) return;
             event.stopPropagation();
-            onFit(target);
+            actions.current.fit(fitTarget);
           }}>
           <meshStandardMaterial color={preview === 'ready' ? '#ac7442' : '#825938'} roughness={0.85} side={DoubleSide} />
         </mesh>

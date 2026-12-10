@@ -40,7 +40,8 @@ export function nextPart(fitted) {
 }
 
 const storageKey = 'shuttle-carrier-kit-v1';
-export const EMPTY_KIT = { fitted: [], paint: {} };
+const hexColor = /^#[0-9a-f]{6}$/i;
+export const EMPTY_KIT = { fitted: [], paint: {}, savedColors: [] };
 
 export function readKit() {
   try {
@@ -50,8 +51,11 @@ export function readKit() {
     for (const id of IDS) {
       if (saved.fitted.includes(id) && missingParts(id, fitted).length === 0) fitted.push(id);
     }
-    const paint = Object.fromEntries(fitted.filter((id) => /^#[0-9a-f]{6}$/i.test(saved.paint?.[id])).map((id) => [id, saved.paint[id]]));
-    return { fitted, paint };
+    const paint = Object.fromEntries(fitted.filter((id) => hexColor.test(saved.paint?.[id])).map((id) => [id, saved.paint[id]]));
+    const savedColors = Array.isArray(saved.savedColors)
+      ? [...new Set(saved.savedColors.filter((color) => typeof color === 'string' && hexColor.test(color)).map((color) => color.toLowerCase()))]
+      : [];
+    return { fitted, paint, savedColors };
   } catch {
     return EMPTY_KIT;
   }

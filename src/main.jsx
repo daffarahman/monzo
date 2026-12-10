@@ -12,7 +12,7 @@ import './style.css';
 
 const SOURCE = 'https://sketchfab.com/3d-models/sca-shuttle-carrier-aircraft-nasa-747-boeing-ac50e8a37da14a1d9e59de4022ccc741';
 
-function PartsRail({ kit, selected, thumbnails, dragId, choose, start }) {
+function PartsRail({ kit, selected, thumbnails, dragId, painting, pick, start }) {
   return (
     <aside className="rail" aria-labelledby="parts-title">
       <h2 id="parts-title">Parts</h2>
@@ -27,10 +27,10 @@ function PartsRail({ kit, selected, thumbnails, dragId, choose, start }) {
               return (
                 <button type="button" key={id} className="part"
                   data-part={id} data-state={fitted ? 'fitted' : locked ? 'locked' : 'ready'}
-                  data-dragging={dragId === id || undefined} aria-pressed={selected === id}
-                  aria-label={`${PARTS[id].name}, ${state}`}
+                  data-dragging={dragId === id || undefined} aria-pressed={painting && fitted ? undefined : selected === id}
+                  aria-label={painting && fitted ? `Paint ${PARTS[id].name}` : `${PARTS[id].name}, ${state}`}
                   onPointerDown={(event) => start(event, id)}
-                  onClick={(event) => { if (event.detail === 0) choose(id); }}>
+                  onClick={(event) => { if (event.detail === 0) pick(id); }}>
                   {thumbnails[id] && <img src={thumbnails[id]} alt="" draggable={false} />}
                   <span className="part-name">{PARTS[id].name}</span>
                   {(fitted || locked) && <span className="part-mark" aria-hidden="true">
@@ -59,9 +59,40 @@ function Progress({ count }) {
   );
 }
 
+function PaintTools({ color, savedColors, active, onColor, onToggle, onSave }) {
+  const saved = savedColors.includes(color);
+  return (
+    <div className="paint-tools" role="group" aria-label="Painting tools">
+      <div className="paint-controls">
+        <button className="paint-button paint-toggle" type="button" aria-pressed={active} onClick={onToggle}>Paint</button>
+        <label className="paint-picker" htmlFor="paint-color">
+          <input id="paint-color" type="color" value={color} onChange={(event) => onColor(event.target.value)} />
+          Color
+        </label>
+        <button className="paint-button save-color" type="button" aria-label={saved ? 'Color saved' : 'Save color'}
+          aria-disabled={saved} onClick={onSave}>
+          {saved ? 'Saved' : 'Save'}
+        </button>
+      </div>
+      {savedColors.length > 0 && (
+        <div className="paint-swatches" role="group" aria-label="Saved colors">
+          {savedColors.map((swatch) => (
+            <button className="paint-button paint-swatch" type="button" key={swatch} aria-pressed={color === swatch}
+              aria-label={`Use saved color ${swatch}`} title={swatch} onClick={() => onColor(swatch)}>
+              <span style={{ backgroundColor: swatch }} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [kit, setKit] = useState(readKit);
   const [selected, setSelected] = useState(() => nextPart(kit.fitted) ?? null);
+  const [paintColor, setPaintColor] = useState(PRIMER);
+  const [painting, setPainting] = useState(false);
   const [thumbnails, setThumbnails] = useState({});
   const [dragId, setDragId] = useState(null);
   const [lastFit, setLastFit] = useState(null);
@@ -69,7 +100,7 @@ function App() {
   const [error, setError] = useState(false);
   const interaction = useRef();
   const press = useRef(null);
-  const pointerEvents = useRef();
+  const actions = useRef();
   const snapAudio = useRef(null);
   const reduced = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches).current;
 
@@ -78,12 +109,26 @@ function App() {
 
   const fitted = selected && kit.fitted.includes(selected);
   const pending = selected && !fitted ? missingParts(selected, kit.fitted) : [];
+  const fitTarget = !painting && !fitted && !pending.length ? selected : null;
   const complete = kit.fitted.length === IDS.length;
+  const ready = Object.keys(thumbnails).length > 0;
   const needsLabel = (ids) => ids.map((id) => PARTS[id].name.toLowerCase()).join(' and ');
 
   function choose(id) {
+    setPainting(false);
     setSelected(id);
     setNotice('');
+  }
+
+  function pick(id) {
+    if (!painting || !kit.fitted.includes(id)) {
+      choose(id);
+      return;
+    }
+    setKit((previous) => {
+      if (!previous.fitted.includes(id) || (previous.paint[id] || PRIMER) === paintColor) return previous;
+      return { ...previous, paint: { ...previous.paint, [id]: paintColor } };
+    });
   }
 
   function fit(id, from = null) {
@@ -94,7 +139,7 @@ function App() {
       return;
     }
     const updated = [...kit.fitted, id];
-    setKit({ ...kit, fitted: updated });
+    setKit((previous) => previous.fitted.includes(id) ? previous : { ...previous, fitted: [...previous.fitted, id] });
     setLastFit({ id, from });
     setSelected(nextPart(updated) ?? null);
     setNotice('');
@@ -133,7 +178,7 @@ function App() {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     press.current = null;
     if (!gesture.started) {
-      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 18) choose(gesture.id);
+      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 18) pick(gesture.id);
       return;
     }
     setDragId(null);
@@ -155,12 +200,12 @@ function App() {
     setDragId(null);
   }
 
-  // A gesture starts in the parts rail and ends on a separate canvas.
-  useLayoutEffect(() => { pointerEvents.current = { move, end, cancel }; });
+  // Window listeners and the separate 3D renderer need the latest workbench state.
+  useLayoutEffect(() => { actions.current = { move, end, cancel, fitTarget, fit, pick }; });
   useEffect(() => {
-    const movePointer = (event) => pointerEvents.current.move(event);
-    const endPointer = (event) => pointerEvents.current.end(event);
-    const cancelPointer = (event) => pointerEvents.current.cancel(event);
+    const movePointer = (event) => actions.current.move(event);
+    const endPointer = (event) => actions.current.end(event);
+    const cancelPointer = (event) => actions.current.cancel(event);
     window.addEventListener('pointermove', movePointer, true);
     window.addEventListener('pointerup', endPointer, true);
     window.addEventListener('pointercancel', cancelPointer, true);
@@ -171,13 +216,20 @@ function App() {
     };
   }, []);
 
-  function paint(event) {
-    const color = event.target.value;
-    setKit((previous) => ({ ...previous, paint: { ...previous.paint, [selected]: color } }));
+  function selectPaintColor(color) {
+    setPaintColor(color);
+    setPainting(true);
+    setNotice('');
+  }
+
+  function saveColor() {
+    setKit((previous) => previous.savedColors.includes(paintColor) ? previous : {
+      ...previous, savedColors: [...previous.savedColors, paintColor],
+    });
   }
 
   function rebuild() {
-    setKit(EMPTY_KIT);
+    setKit((previous) => ({ ...EMPTY_KIT, savedColors: previous.savedColors }));
     setLastFit(null);
     choose(IDS[0]);
     interaction.current?.reset();
@@ -186,25 +238,22 @@ function App() {
 
   return (
     <main className="workshop" aria-label="Shuttle Carrier model kit">
-      <PartsRail kit={kit} selected={selected} thumbnails={thumbnails} dragId={dragId} choose={choose} start={start} />
-      <div className="stage" data-dragging={Boolean(dragId)}>
+      <PartsRail kit={kit} selected={painting ? null : selected} thumbnails={thumbnails} dragId={dragId}
+        painting={painting} pick={pick} start={start} />
+      <div className="stage" data-dragging={Boolean(dragId)} data-painting={painting}>
         <div className="canvas" aria-label="3D assembly area">
-          <Workbench3D kit={kit} selected={selected} dragId={dragId} lastFit={lastFit} reduced={reduced}
-            interaction={interaction} onThumbnails={setThumbnails} onFit={fit} onSelect={choose} onError={renderError} />
+          <Workbench3D kit={kit} selected={painting ? null : selected} fitTarget={fitTarget} dragId={dragId}
+            lastFit={lastFit} reduced={reduced} actions={actions} interaction={interaction}
+            onThumbnails={setThumbnails} onError={renderError} />
         </div>
         <Progress count={kit.fitted.length} />
         <div className="stage-note">
           {error ? (
             <p>The 3D view needs WebGL. You can fit parts using the keyboard controls.</p>
-          ) : !Object.keys(thumbnails).length ? (
+          ) : !ready ? (
             <p>Loading model…</p>
-          ) : fitted ? (
-            <label className="part-color">
-              <input type="color" value={kit.paint[selected] || PRIMER} onChange={paint} aria-label={`Paint ${PARTS[selected].name}`} />
-              {PARTS[selected].name}
-            </label>
-          ) : complete ? (
-            <button type="button" className="rebuild" onClick={rebuild}><RotateCcw size={15} /> Build again</button>
+          ) : painting ? (
+            <p role="status">{kit.fitted.length ? 'Click or tap a fitted part.' : 'Fit a part before painting.'}</p>
           ) : (
             <p role="status">{notice || (pending.length
               ? `Fit the ${needsLabel(pending)} first.`
@@ -212,9 +261,16 @@ function App() {
                 ? `Fit the ${PARTS[dragId].name.toLowerCase()}`
                 : kit.fitted.length ? '' : 'Drag a part from the sidebar to see where it fits.')}</p>
           )}
-          {selected && !fitted && !pending.length && <button className="keyboard-fit" type="button" onClick={() => fit(selected)}>
-            Fit {PARTS[selected].name.toLowerCase()}
+          {fitTarget && <button className="keyboard-fit" type="button" onClick={() => fit(fitTarget)}>
+            Fit {PARTS[fitTarget].name.toLowerCase()}
           </button>}
+          {(ready || error) && (
+            <div className="stage-tools">
+              <PaintTools color={paintColor} savedColors={kit.savedColors} active={painting}
+                onColor={selectPaintColor} onToggle={() => setPainting(!painting)} onSave={saveColor} />
+              {complete && <button type="button" className="rebuild" onClick={rebuild}><RotateCcw size={15} /> Build again</button>}
+            </div>
+          )}
         </div>
         <footer className="credit">
           <a href={SOURCE} title="Model by zairiq-zairiq-123-pixar-cars-bfdi, adapted for this kit">Model credit</a>
