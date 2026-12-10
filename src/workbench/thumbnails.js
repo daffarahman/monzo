@@ -1,9 +1,10 @@
 import {
-  Box3, Color, DirectionalLight, DoubleSide, HemisphereLight, Mesh, MeshStandardMaterial,
+  Box3, Color, DirectionalLight, HemisphereLight, Mesh, MeshPhysicalMaterial,
   OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget,
 } from 'three';
+import { plasticFinish } from './partMaterial.js';
 
-export function renderThumbnails(renderer, parts) {
+export function renderThumbnails(renderer, parts, definitions) {
   const width = 192;
   const height = 144;
   const canvas = document.createElement('canvas');
@@ -15,7 +16,7 @@ export function renderThumbnails(renderer, parts) {
   const scene = new Scene();
   const target = new WebGLRenderTarget(width, height);
   target.texture.colorSpace = SRGBColorSpace;
-  const material = new MeshStandardMaterial({ color: '#9caaa9', roughness: 0.76, side: DoubleSide });
+  const material = new MeshPhysicalMaterial({ ...plasticFinish, color: '#9caaa9' });
   const mesh = new Mesh(undefined, material);
   const sky = new HemisphereLight('#f9fbf3', '#687774', 1.9);
   const lamp = new DirectionalLight('#fff4de', 3.1);
@@ -34,8 +35,7 @@ export function renderThumbnails(renderer, parts) {
     renderer.setClearColor(0, 0);
     for (const [id, part] of Object.entries(parts)) {
       mesh.geometry = part.geometry;
-      const wing = id.includes('wing') || id.includes('stabilizer');
-      camera.position.set(wing ? 3 : id.includes('shell') ? 9 : 6, wing ? 9 : 5.3, 6.5);
+      camera.position.fromArray(definitions[id].thumbnailEye ?? [6, 5.3, 6.5]);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld();
       const projected = new Box3();

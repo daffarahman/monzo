@@ -4,11 +4,11 @@ import { Box3, CanvasTexture, DoubleSide, Mesh, MeshBasicMaterial, Plane, Ray, R
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import DecalInteraction, { DecalLayer, rotateDecal, useDecalMasks } from './Decals3D.jsx';
+import { plasticFinish } from './partMaterial.js';
 import { photoCanvas } from './photo.js';
-import { IDS, PRIMER } from './kit.js';
+import { PRIMER } from './kit.js';
 import { renderThumbnails } from './thumbnails.js';
 
-const MODEL_URL = import.meta.env.BASE_URL + 'kit/shuttle-carrier-kit.glb';
 const EYE = [10.4, 6.0, 11.8];
 const TARGET = [0, -0.05, 0];
 const NO_HIT = () => {};
@@ -113,7 +113,7 @@ function InstalledPart({ id, part, partMeshes, color, selected, drop, reduced, o
   return (
     <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow
       onClick={(event) => { if (event.delta <= 6) { event.stopPropagation(); onPick(event); } }}>
-      <meshStandardMaterial color={color} roughness={0.74} metalness={0.04} side={DoubleSide}
+      <meshPhysicalMaterial {...plasticFinish} color={color}
         emissive="#80642c" emissiveIntensity={selected ? 0.11 : 0} />
       {children}
     </mesh>
@@ -135,8 +135,8 @@ function photoBackground() {
   return texture;
 }
 
-function Model({ mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
-  const gltf = useLoader(GLTFLoader, MODEL_URL);
+function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
+  const gltf = useLoader(GLTFLoader, model.geometry);
   const { camera, gl, invalidate, scene } = useThree();
   const cameraApi = useRef();
   const floating = useRef();
@@ -148,21 +148,21 @@ function Model({ mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, re
   const backdrop = useMemo(photoBackground, []);
   const decals = mode === 'stickers' && movingDecal
     ? kit.decals.map((decal) => decal.id === movingDecal.id ? movingDecal : decal) : kit.decals;
-  const parts = useMemo(() => Object.fromEntries(IDS.map((id) => {
+  const parts = useMemo(() => Object.fromEntries(model.partIds.map((id) => {
     const part = gltf.nodes[id];
     part.geometry.computeBoundingBox();
     return [id, part];
-  })), [gltf]);
+  })), [model, gltf]);
   const proxies = useMemo(() => {
     const material = new MeshBasicMaterial({ side: DoubleSide });
-    const meshes = Object.fromEntries(IDS.map((id) => {
+    const meshes = Object.fromEntries(model.partIds.map((id) => {
       const proxy = new Mesh(parts[id].geometry, material);
       proxy.position.copy(parts[id].position);
       proxy.updateMatrixWorld();
       return [id, proxy];
     }));
     return { material, meshes };
-  }, [parts]);
+  }, [model, parts]);
   const checkFit = useMemo(createFitCheck, []);
   const raycaster = useMemo(() => new Raycaster(), []);
   const ndc = useMemo(() => new Vector2(), []);
@@ -170,9 +170,9 @@ function Model({ mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, re
   const normal = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts)));
+    const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts, model.parts), parts));
     return () => cancelAnimationFrame(frame);
-  }, [gl, onThumbnails, parts]);
+  }, [gl, onThumbnails, parts, model]);
   useEffect(() => () => proxies.material.dispose(), [proxies]);
   useEffect(() => () => backdrop.dispose(), [backdrop]);
 
@@ -286,7 +286,7 @@ function Model({ mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, re
       )}
       {dragId && (
         <mesh ref={floating} geometry={parts[dragId].geometry} raycast={NO_HIT} visible={false}>
-          <meshStandardMaterial color={PRIMER} roughness={0.74} metalness={0.04} side={DoubleSide} />
+          <meshPhysicalMaterial {...plasticFinish} color={PRIMER} />
         </mesh>
       )}
     </>
