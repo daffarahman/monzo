@@ -1,6 +1,6 @@
 import React, { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
-import { DoubleSide, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { Box3, CanvasTexture, DoubleSide, Mesh, MeshBasicMaterial, Plane, Ray, Raycaster, SRGBColorSpace, Vector2, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import DecalInteraction, { DecalLayer, rotateDecal, useDecalMasks } from './Decals3D.jsx';
@@ -11,10 +11,41 @@ const MODEL_URL = import.meta.env.BASE_URL + 'kit/shuttle-carrier-kit.glb';
 const EYE = [10.4, 6.0, 11.8];
 const TARGET = [0, -0.05, 0];
 const NO_HIT = () => {};
-const offsets = [[0, 0], [13, 0], [-13, 0], [0, 13], [0, -13], [9, 9], [9, -9], [-9, 9], [-9, -9]];
+const POINTER_SNAP_RADIUS = 20;
+const TOUCH_SNAP_RADIUS = 32;
+const CLICK_FIT_RADIUS = 13;
 
 function containsPoint(rect, x, y) {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function createFitCheck() {
+  const localRay = new Ray();
+  const bounds = new Box3();
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+
+  return (raycaster, target, tolerance) => {
+    const { geometry, position } = target;
+    localRay.copy(raycaster.ray);
+    localRay.origin.sub(position);
+    if (!localRay.intersectsBox(bounds.copy(geometry.boundingBox).expandByScalar(tolerance))) return false;
+    if (raycaster.intersectObject(target, false).length > 0) return true;
+
+    // Outside the projected triangles, the closest point is on a triangle edge.
+    const vertices = geometry.attributes.position;
+    const indices = geometry.index;
+    const limit = tolerance * tolerance;
+    for (let i = 0; i < indices.count; i += 3) {
+      a.fromBufferAttribute(vertices, indices.getX(i));
+      b.fromBufferAttribute(vertices, indices.getX(i + 1));
+      c.fromBufferAttribute(vertices, indices.getX(i + 2));
+      if (localRay.distanceSqToSegment(a, b) <= limit || localRay.distanceSqToSegment(b, c) <= limit
+        || localRay.distanceSqToSegment(c, a) <= limit) return true;
+    }
+    return false;
+  };
 }
 
 function setView(camera, orbit, zoom) {
@@ -25,7 +56,7 @@ function setView(camera, orbit, zoom) {
   orbit.update();
 }
 
-function Camera({ dragging, cameraApi }) {
+function Camera({ dragging, cameraApi, stageRef, mode }) {
   const { camera, gl, invalidate, size } = useThree();
   const controls = useRef();
   const baseZoom = useRef(0);
@@ -48,7 +79,13 @@ function Camera({ dragging, cameraApi }) {
 
   useLayoutEffect(() => {
     const orbit = controls.current;
-    const zoom = Math.min(size.width / (size.width < 520 ? 7.25 : 9.3), size.height / 6.45);
+    const stage = stageRef.current.getBoundingClientRect();
+    const canvas = gl.domElement.getBoundingClientRect();
+    const narrowFrame = mode === 'photo' ? 8 : 7.25;
+    const zoom = Math.min(stage.width / (stage.width < 520 ? narrowFrame : 9.3), size.height / 6.45);
+    // Keep the model centered in the open stage while the canvas extends under the tools.
+    const viewOffset = (canvas.left + canvas.right - stage.left - stage.right) / 2;
+    camera.setViewOffset(size.width, size.height, viewOffset, 0, size.width, size.height);
     orbit.minZoom = zoom * 0.52;
     orbit.maxZoom = zoom * 4.5;
     if (!baseZoom.current) {
@@ -60,7 +97,7 @@ function Camera({ dragging, cameraApi }) {
     }
     baseZoom.current = zoom;
     invalidate();
-  }, [camera, invalidate, size.width, size.height]);
+  }, [camera, gl, invalidate, mode, size.width, size.height, stageRef]);
 
   useEffect(() => { controls.current.enabled = !dragging; }, [dragging]);
   useFrame(() => controls.current?.update());
@@ -93,17 +130,34 @@ function InstalledPart({ id, part, partMeshes, color, selected, drop, reduced, o
   );
 }
 
-function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
+function photoBackground() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const light = ctx.createRadialGradient(128, 141, 8, 128, 141, 176);
+  light.addColorStop(0, '#8c958e');
+  light.addColorStop(0.53, '#596560');
+  light.addColorStop(1, '#222c2a');
+  ctx.fillStyle = light;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
-  const { camera, gl, invalidate } = useThree();
+  const { camera, gl, invalidate, scene } = useThree();
   const cameraApi = useRef();
   const floating = useRef();
+  const fittingPreview = useRef();
   const drag = useRef(null);
   const partMeshes = useRef({});
-  const [preview, setPreview] = useState(null);
   const [movingDecal, setMovingDecal] = useState(null);
   const decalMasks = useDecalMasks();
-  const decals = movingDecal ? kit.decals.map((decal) => decal.id === movingDecal.id ? movingDecal : decal) : kit.decals;
+  const backdrop = useMemo(photoBackground, []);
+  const decals = mode === 'stickers' && movingDecal
+    ? kit.decals.map((decal) => decal.id === movingDecal.id ? movingDecal : decal) : kit.decals;
   const parts = useMemo(() => Object.fromEntries(IDS.map((id) => {
     const part = gltf.nodes[id];
     part.geometry.computeBoundingBox();
@@ -119,6 +173,7 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDec
     }));
     return { material, meshes };
   }, [parts]);
+  const checkFit = useMemo(createFitCheck, []);
   const raycaster = useMemo(() => new Raycaster(), []);
   const ndc = useMemo(() => new Vector2(), []);
   const plane = useMemo(() => new Plane(), []);
@@ -129,56 +184,67 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDec
     return () => cancelAnimationFrame(frame);
   }, [gl, onThumbnails, parts]);
   useEffect(() => () => proxies.material.dispose(), [proxies]);
+  useEffect(() => () => backdrop.dispose(), [backdrop]);
 
   function cast(clientX, clientY, rect) {
     ndc.set(2 * (clientX - rect.left) / rect.width - 1, 1 - 2 * (clientY - rect.top) / rect.height);
     raycaster.setFromCamera(ndc, camera);
   }
 
-  function hit(id, x, y, rect) {
-    if (!containsPoint(rect, x, y)) return false;
-    return offsets.some(([dx, dy]) => {
-      cast(x + dx, y + dy, rect);
-      return raycaster.intersectObject(proxies.meshes[id], false).length > 0;
-    });
+  function withinFitRadius(id, x, y, rect, radius) {
+    cast(x, y, rect);
+    const unitsPerPixel = (camera.right - camera.left) / (camera.zoom * rect.width);
+    return checkFit(raycaster, proxies.meshes[id], radius * unitsPerPixel);
   }
 
   useLayoutEffect(() => {
     function cancel() {
       drag.current = null;
-      setPreview(null);
       invalidate();
     }
     interaction.current = {
-      drag(id, x, y, eligible) {
-        drag.current = { id, x, y };
-        const rect = gl.domElement.getBoundingClientRect();
-        const overStage = eligible && containsPoint(rect, x, y);
-        setPreview(overStage ? (hit(id, x, y, rect) ? 'ready' : 'visible') : null);
+      drag(id, x, y, touch) {
+        drag.current = { id, x, y, radius: touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS };
         invalidate();
       },
-      drop(id, x, y) {
+      drop(id, x, y, touch) {
         const rect = gl.domElement.getBoundingClientRect();
-        const fits = hit(id, x, y, rect);
+        const radius = touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS;
+        const fits = containsPoint(stageRef.current.getBoundingClientRect(), x, y)
+          && withinFitRadius(id, x, y, rect, radius);
         cancel();
         if (!fits) return null;
-        cast(x, y, rect);
         plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), parts[id].position);
         return raycaster.ray.intersectPlane(plane, new Vector3());
       },
       cancel,
       rotate(decal, clockwise) { return rotateDecal(decal, clockwise, camera); },
       reset() { cameraApi.current?.(); },
+      capture() {
+        // Read immediately after rendering so the WebGL drawing buffer can be discarded normally.
+        return new Promise((resolve) => {
+          gl.render(scene, camera);
+          gl.domElement.toBlob(resolve, 'image/png');
+        });
+      },
     };
     return () => { interaction.current = undefined; };
-  }, [camera, gl, interaction, invalidate, ndc, normal, parts, plane, proxies, raycaster]);
+  }, [camera, checkFit, gl, interaction, invalidate, ndc, normal, parts, plane, proxies, raycaster, scene, stageRef]);
 
   useFrame(() => {
     const mesh = floating.current;
+    const preview = fittingPreview.current;
     const active = drag.current;
-    if (!mesh) return;
+    if (!mesh || !active) {
+      if (preview) preview.visible = false;
+      return;
+    }
     const rect = gl.domElement.getBoundingClientRect();
-    mesh.visible = Boolean(active && containsPoint(rect, active.x, active.y));
+    mesh.visible = containsPoint(stageRef.current.getBoundingClientRect(), active.x, active.y);
+    if (preview) {
+      preview.visible = mesh.visible && active.id === fitTarget
+        && withinFitRadius(active.id, active.x, active.y, rect, active.radius);
+    }
     if (!mesh.visible) return;
     cast(active.x, active.y, rect);
     plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), parts[active.id].position);
@@ -188,8 +254,9 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDec
 
   return (
     <>
-      <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} />
-      <DecalInteraction actions={actions} partMeshes={partMeshes} onPreview={setMovingDecal} />
+      {mode === 'photo' && <primitive object={backdrop} attach="background" />}
+      <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} stageRef={stageRef} mode={mode} />
+      {mode === 'stickers' && <DecalInteraction actions={actions} partMeshes={partMeshes} onPreview={setMovingDecal} />}
       <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.78} />
       <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.65} castShadow
         shadow-mapSize={[1024, 1024]} shadow-camera-top={6} shadow-camera-bottom={-6}
@@ -206,7 +273,8 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDec
           drop={lastFit?.id === id ? lastFit : null} reduced={reduced} onPick={(event) => {
             const { fitTarget: target, fit, pick, decalsActive } = actions.current;
             if (decalsActive) return;
-            if (target && hit(target, event.clientX, event.clientY, gl.domElement.getBoundingClientRect())) fit(target);
+            const rect = gl.domElement.getBoundingClientRect();
+            if (target && withinFitRadius(target, event.clientX, event.clientY, rect, CLICK_FIT_RADIUS)) fit(target);
             else pick(id);
           }}>
           {decals.filter((decal) => decal.partId === id).map((decal, index) => (
@@ -216,13 +284,14 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDec
         </InstalledPart>
       ))}
       {fitTarget && (
-        <mesh position={parts[fitTarget].position} geometry={parts[fitTarget].geometry} visible={Boolean(dragId && preview)}
+        <mesh ref={fittingPreview} position={parts[fitTarget].position} geometry={parts[fitTarget].geometry} visible={false} renderOrder={1}
           onClick={(event) => {
             if (event.delta > 6 || fitTarget !== actions.current.fitTarget) return;
             event.stopPropagation();
             actions.current.fit(fitTarget);
           }}>
-          <meshStandardMaterial color={preview === 'ready' ? '#ac7442' : '#825938'} roughness={0.85} side={DoubleSide} />
+          <meshStandardMaterial color="#ac7442" roughness={0.85} side={DoubleSide}
+            transparent opacity={0.78} depthTest={false} depthWrite={false} />
         </mesh>
       )}
       {dragId && (

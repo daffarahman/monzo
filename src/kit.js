@@ -28,7 +28,7 @@ export const PARTS = {
 
 export const IDS = Object.keys(PARTS);
 export const GROUPS = [
-  { name: '747 carrier', parts: IDS.slice(0, 14) },
+  { name: '747 carrier', parts: IDS.slice(0, 14), showHeading: false },
   { name: 'Shuttle', parts: IDS.slice(14) },
 ];
 export const PRIMER = '#a3a9aa';

@@ -229,6 +229,8 @@ export default function DecalInteraction({ actions, partMeshes, onPreview }) {
       canvas.removeEventListener('pointerup', end, true);
       canvas.removeEventListener('pointercancel', cancel, true);
       canvas.removeEventListener('lostpointercapture', cancel);
+      if (gesture?.preview) onPreview(null);
+      if (gesture && canvas.hasPointerCapture(gesture.pointerId)) canvas.releasePointerCapture(gesture.pointerId);
     };
   }, [actions, camera, gl, onPreview, partMeshes]);
 
