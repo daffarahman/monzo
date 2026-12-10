@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Camera, Check, ChevronLeft, Lock, Paintbrush, RotateCcw, Save, Sticker, Wrench } from 'lucide-react';
+import { Camera, Check, ChevronDown, ChevronLeft, Lock, Paintbrush, RotateCcw, Save, Sticker, Wrench } from 'lucide-react';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
@@ -11,6 +11,7 @@ import DecalTools from './DecalTools.jsx';
 import IconButton from './IconButton.jsx';
 import { EMPTY_KIT, GROUPS, IDS, PARTS, PRIMER, missingParts, nextPart, readKit, saveKit } from './kit.js';
 import partSnap from './assets/part-snap.wav';
+import usePhotoCamera from './usePhotoCamera.js';
 import './style.css';
 
 const SOURCE = 'https://sketchfab.com/3d-models/sca-shuttle-carrier-aircraft-nasa-747-boeing-ac50e8a37da14a1d9e59de4022ccc741';
@@ -100,6 +101,27 @@ function PaintControls({ color, saved, onColor, onSave }) {
   );
 }
 
+function CameraSource({ choice, setChoice, devices, showFacing }) {
+  return (
+    <div className="camera-source-control">
+      <select className="camera-source" aria-label="Camera source" value={choice} onChange={(event) => setChoice(event.target.value)}>
+        <option value="default">Default camera</option>
+        {showFacing && <>
+          <option value="front">Front camera</option>
+          <option value="back">Back camera</option>
+        </>}
+        {choice.startsWith('device:') && !devices.some(({ deviceId }) => `device:${deviceId}` === choice)
+          && <option value={choice}>Selected camera</option>}
+        {devices.map(({ deviceId, label }, index) => (
+          <option key={deviceId} value={`device:${deviceId}`}>{label || `Camera ${index + 1}`}</option>
+        ))}
+        <option value="studio">Studio backdrop</option>
+      </select>
+      <ChevronDown aria-hidden="true" size={16} />
+    </div>
+  );
+}
+
 function App() {
   const [kit, setKit] = useState(readKit);
   const [selected, setSelected] = useState(() => nextPart(kit.fitted) ?? null);
@@ -115,7 +137,6 @@ function App() {
   const [error, setError] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [photoError, setPhotoError] = useState('');
-  const stageRef = useRef(null);
   const menuRef = useRef(null);
   const backRef = useRef(null);
   const lastMode = useRef(null);
@@ -138,6 +159,7 @@ function App() {
   const painting = mode === 'paint';
   const decalsActive = mode === 'stickers';
   const photoActive = mode === 'photo';
+  const photoCamera = usePhotoCamera(photoActive);
   const assemblySelection = building ? selected : null;
   const unfitted = assemblySelection && !kit.fitted.includes(assemblySelection);
   const pending = unfitted ? missingParts(assemblySelection, kit.fitted) : [];
@@ -310,7 +332,8 @@ function App() {
     setCapturing(true);
     setPhotoError('');
     try {
-      const photo = await interaction.current?.capture();
+      const video = photoCamera.live ? photoCamera.videoRef.current : null;
+      const photo = await interaction.current?.capture(video, photoCamera.mirrored);
       if (!photo) throw new Error('The renderer returned no photo');
       const url = URL.createObjectURL(photo);
       const link = document.createElement('a');
@@ -331,7 +354,7 @@ function App() {
   } else if (!ready) {
     stageMessage = 'Loading model…';
   } else if (photoActive) {
-    stageMessage = kit.fitted.length ? photoError : 'Fit a part to take a photo.';
+    stageMessage = [photoCamera.message, kit.fitted.length ? photoError : 'Fit a part to take a photo.'].filter(Boolean).join(' ');
   } else if (painting) {
     stageMessage = kit.fitted.length ? 'Click or tap a fitted part to paint it.' : 'Fit a part before painting.';
   } else if (decalsActive) {
@@ -362,9 +385,11 @@ function App() {
       </aside>
       {painting && <PaintControls color={paintColor} saved={kit.savedColors.includes(paintColor)}
         onColor={setPaintColor} onSave={saveColor} />}
-      <div ref={stageRef} className="stage" data-dragging={Boolean(dragId)} data-painting={painting} data-decals={decalsActive}>
+      <div className="stage" data-dragging={Boolean(dragId)} data-painting={painting} data-decals={decalsActive}>
+        {photoActive && <video ref={photoCamera.videoRef} className="photo-feed" autoPlay playsInline muted aria-hidden="true"
+          data-live={photoCamera.live} data-mirrored={photoCamera.mirrored} />}
         <div className="canvas" aria-label={photoActive ? 'Camera view' : '3D assembly area'}>
-          <Workbench3D stageRef={stageRef} mode={mode} kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
+          <Workbench3D mode={mode} liveCamera={photoCamera.live} kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
             lastFit={lastFit} reduced={reduced} selectedDecalId={decalsActive ? selectedDecalId : null}
             actions={actions} interaction={interaction}
             onThumbnails={setThumbnails} onError={renderError} />
@@ -372,8 +397,10 @@ function App() {
         {photoActive ? (
           <>
             <div className="viewfinder" aria-hidden="true"><i /><i /><i /><i /></div>
+            {photoCamera.supported && <CameraSource {...photoCamera} />}
             <button className="shutter" type="button" aria-label="Take and download photo" title="Take and download photo"
-              disabled={!ready || error || !kit.fitted.length} aria-disabled={capturing} onClick={capturing ? undefined : takePhoto} />
+              disabled={!ready || error || !kit.fitted.length || photoCamera.opening} aria-disabled={capturing}
+              onClick={capturing ? undefined : takePhoto} />
           </>
         ) : <Progress count={kit.fitted.length} />}
         <div className="stage-note">

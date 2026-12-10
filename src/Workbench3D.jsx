@@ -4,6 +4,7 @@ import { Box3, CanvasTexture, DoubleSide, Mesh, MeshBasicMaterial, Plane, Ray, R
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import DecalInteraction, { DecalLayer, rotateDecal, useDecalMasks } from './Decals3D.jsx';
+import { photoCanvas } from './photo.js';
 import { IDS, PRIMER } from './kit.js';
 import { renderThumbnails } from './thumbnails.js';
 
@@ -14,10 +15,6 @@ const NO_HIT = () => {};
 const POINTER_SNAP_RADIUS = 20;
 const TOUCH_SNAP_RADIUS = 32;
 const CLICK_FIT_RADIUS = 13;
-
-function containsPoint(rect, x, y) {
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
 
 function createFitCheck() {
   const localRay = new Ray();
@@ -56,15 +53,13 @@ function setView(camera, orbit, zoom) {
   orbit.update();
 }
 
-function Camera({ dragging, cameraApi, stageRef, mode }) {
+function Camera({ dragging, cameraApi }) {
   const { camera, gl, invalidate, size } = useThree();
   const controls = useRef();
   const baseZoom = useRef(0);
 
   useLayoutEffect(() => {
     const orbit = new OrbitControls(camera, gl.domElement);
-    orbit.enableDamping = true;
-    orbit.dampingFactor = 0.14;
     orbit.zoomSpeed = 0.78;
     orbit.addEventListener('change', invalidate);
     controls.current = orbit;
@@ -79,13 +74,9 @@ function Camera({ dragging, cameraApi, stageRef, mode }) {
 
   useLayoutEffect(() => {
     const orbit = controls.current;
-    const stage = stageRef.current.getBoundingClientRect();
-    const canvas = gl.domElement.getBoundingClientRect();
-    const narrowFrame = mode === 'photo' ? 8 : 7.25;
-    const zoom = Math.min(stage.width / (stage.width < 520 ? narrowFrame : 9.3), size.height / 6.45);
-    // Keep the model centered in the open stage while the canvas extends under the tools.
-    const viewOffset = (canvas.left + canvas.right - stage.left - stage.right) / 2;
-    camera.setViewOffset(size.width, size.height, viewOffset, 0, size.width, size.height);
+    // Leave room for overlay controls at narrow sizes while keeping the same framing across modes.
+    const toolSpace = Math.min(size.width * 0.48, 208);
+    const zoom = Math.min((size.width - toolSpace) / 7.25, size.width / 9.3, size.height / 6.45);
     orbit.minZoom = zoom * 0.52;
     orbit.maxZoom = zoom * 4.5;
     if (!baseZoom.current) {
@@ -97,10 +88,9 @@ function Camera({ dragging, cameraApi, stageRef, mode }) {
     }
     baseZoom.current = zoom;
     invalidate();
-  }, [camera, gl, invalidate, mode, size.width, size.height, stageRef]);
+  }, [camera, invalidate, size.width, size.height]);
 
   useEffect(() => { controls.current.enabled = !dragging; }, [dragging]);
-  useFrame(() => controls.current?.update());
   return null;
 }
 
@@ -145,7 +135,7 @@ function photoBackground() {
   return texture;
 }
 
-function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
+function Model({ mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
   const { camera, gl, invalidate, scene } = useThree();
   const cameraApi = useRef();
@@ -210,7 +200,7 @@ function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, redu
       drop(id, x, y, touch) {
         const rect = gl.domElement.getBoundingClientRect();
         const radius = touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS;
-        const fits = containsPoint(stageRef.current.getBoundingClientRect(), x, y)
+        const fits = document.elementFromPoint(x, y) === gl.domElement
           && withinFitRadius(id, x, y, rect, radius);
         cancel();
         if (!fits) return null;
@@ -220,16 +210,16 @@ function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, redu
       cancel,
       rotate(decal, clockwise) { return rotateDecal(decal, clockwise, camera); },
       reset() { cameraApi.current?.(); },
-      capture() {
+      capture(video, mirrored) {
         // Read immediately after rendering so the WebGL drawing buffer can be discarded normally.
         return new Promise((resolve) => {
           gl.render(scene, camera);
-          gl.domElement.toBlob(resolve, 'image/png');
+          photoCanvas(gl.domElement, video, mirrored).toBlob(resolve, 'image/png');
         });
       },
     };
     return () => { interaction.current = undefined; };
-  }, [camera, checkFit, gl, interaction, invalidate, ndc, normal, parts, plane, proxies, raycaster, scene, stageRef]);
+  }, [camera, checkFit, gl, interaction, invalidate, ndc, normal, parts, plane, proxies, raycaster, scene]);
 
   useFrame(() => {
     const mesh = floating.current;
@@ -240,7 +230,7 @@ function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, redu
       return;
     }
     const rect = gl.domElement.getBoundingClientRect();
-    mesh.visible = containsPoint(stageRef.current.getBoundingClientRect(), active.x, active.y);
+    mesh.visible = document.elementFromPoint(active.x, active.y) === gl.domElement;
     if (preview) {
       preview.visible = mesh.visible && active.id === fitTarget
         && withinFitRadius(active.id, active.x, active.y, rect, active.radius);
@@ -254,8 +244,8 @@ function Model({ stageRef, mode, kit, selected, fitTarget, dragId, lastFit, redu
 
   return (
     <>
-      {mode === 'photo' && <primitive object={backdrop} attach="background" />}
-      <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} stageRef={stageRef} mode={mode} />
+      {mode === 'photo' && !liveCamera && <primitive object={backdrop} attach="background" />}
+      <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} />
       {mode === 'stickers' && <DecalInteraction actions={actions} partMeshes={partMeshes} onPreview={setMovingDecal} />}
       <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.78} />
       <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.65} castShadow
