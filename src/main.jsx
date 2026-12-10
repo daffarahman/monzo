@@ -6,6 +6,7 @@ import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import Workbench3D from './Workbench3D.jsx';
+import DecalTools from './DecalTools.jsx';
 import { EMPTY_KIT, GROUPS, IDS, PARTS, PRIMER, missingParts, nextPart, readKit, saveKit } from './kit.js';
 import partSnap from './assets/part-snap.wav';
 import './style.css';
@@ -92,7 +93,10 @@ function App() {
   const [kit, setKit] = useState(readKit);
   const [selected, setSelected] = useState(() => nextPart(kit.fitted) ?? null);
   const [paintColor, setPaintColor] = useState(PRIMER);
-  const [painting, setPainting] = useState(false);
+  const [tool, setTool] = useState('assemble');
+  const [decalShape, setDecalShape] = useState('square');
+  const [decalColor, setDecalColor] = useState('#b8412c');
+  const [selectedDecalId, setSelectedDecalId] = useState(null);
   const [thumbnails, setThumbnails] = useState({});
   const [dragId, setDragId] = useState(null);
   const [lastFit, setLastFit] = useState(null);
@@ -109,13 +113,18 @@ function App() {
 
   const fitted = selected && kit.fitted.includes(selected);
   const pending = selected && !fitted ? missingParts(selected, kit.fitted) : [];
-  const fitTarget = !painting && !fitted && !pending.length ? selected : null;
+  const painting = tool === 'paint';
+  const decalsActive = tool === 'decal';
+  const assemblySelection = tool === 'assemble' ? selected : null;
+  const fitTarget = !fitted && !pending.length ? assemblySelection : null;
+  const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
   const complete = kit.fitted.length === IDS.length;
   const ready = Object.keys(thumbnails).length > 0;
   const needsLabel = (ids) => ids.map((id) => PARTS[id].name.toLowerCase()).join(' and ');
 
   function choose(id) {
-    setPainting(false);
+    setTool('assemble');
+    setSelectedDecalId(null);
     setSelected(id);
     setNotice('');
   }
@@ -200,8 +209,50 @@ function App() {
     setDragId(null);
   }
 
+  function toggleTool(next) {
+    setTool((current) => current === next ? 'assemble' : next);
+    setSelectedDecalId(null);
+    setNotice('');
+  }
+
+  function selectDecal(decal) {
+    setSelectedDecalId(decal?.id ?? null);
+    if (decal) setDecalColor(decal.color);
+  }
+
+  function placeDecal(partId, center, orientation) {
+    const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const decal = { id, partId, shape: decalShape, color: decalColor, center, orientation };
+    setKit((previous) => previous.fitted.includes(partId) ? { ...previous, decals: [...previous.decals, decal] } : previous);
+    selectDecal(decal);
+  }
+
+  function updateDecal(next) {
+    setKit((previous) => {
+      if (!previous.fitted.includes(next.partId)) return previous;
+      return { ...previous, decals: previous.decals.map((decal) => decal.id === next.id ? next : decal) };
+    });
+  }
+
+  function changeDecalColor(color) {
+    setDecalColor(color);
+    if (selectedDecal) updateDecal({ ...selectedDecal, color });
+  }
+
+  function rotateSelectedDecal(clockwise) {
+    const rotated = interaction.current?.rotate(selectedDecal, clockwise);
+    if (rotated) updateDecal(rotated);
+  }
+
+  function removeDecal() {
+    setKit((previous) => ({ ...previous, decals: previous.decals.filter((decal) => decal.id !== selectedDecalId) }));
+    selectDecal(null);
+  }
+
   // Window listeners and the separate 3D renderer need the latest workbench state.
-  useLayoutEffect(() => { actions.current = { move, end, cancel, fitTarget, fit, pick }; });
+  useLayoutEffect(() => {
+    actions.current = { move, end, cancel, fitTarget, fit, pick, decalsActive, decals: kit.decals, selectDecal, placeDecal, updateDecal };
+  });
   useEffect(() => {
     const movePointer = (event) => actions.current.move(event);
     const endPointer = (event) => actions.current.end(event);
@@ -218,7 +269,8 @@ function App() {
 
   function selectPaintColor(color) {
     setPaintColor(color);
-    setPainting(true);
+    setTool('paint');
+    setSelectedDecalId(null);
     setNotice('');
   }
 
@@ -238,12 +290,13 @@ function App() {
 
   return (
     <main className="workshop" aria-label="Shuttle Carrier model kit">
-      <PartsRail kit={kit} selected={painting ? null : selected} thumbnails={thumbnails} dragId={dragId}
+      <PartsRail kit={kit} selected={assemblySelection} thumbnails={thumbnails} dragId={dragId}
         painting={painting} pick={pick} start={start} />
-      <div className="stage" data-dragging={Boolean(dragId)} data-painting={painting}>
+      <div className="stage" data-dragging={Boolean(dragId)} data-painting={painting} data-decals={decalsActive}>
         <div className="canvas" aria-label="3D assembly area">
-          <Workbench3D kit={kit} selected={painting ? null : selected} fitTarget={fitTarget} dragId={dragId}
-            lastFit={lastFit} reduced={reduced} actions={actions} interaction={interaction}
+          <Workbench3D kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
+            lastFit={lastFit} reduced={reduced} selectedDecalId={decalsActive ? selectedDecalId : null}
+            actions={actions} interaction={interaction}
             onThumbnails={setThumbnails} onError={renderError} />
         </div>
         <Progress count={kit.fitted.length} />
@@ -254,6 +307,8 @@ function App() {
             <p>Loading model…</p>
           ) : painting ? (
             <p role="status">{kit.fitted.length ? 'Click or tap a fitted part.' : 'Fit a part before painting.'}</p>
+          ) : decalsActive ? (
+            <p role="status">{selectedDecal ? 'Drag the decal to move it.' : kit.fitted.length ? 'Click or tap a part to place.' : 'Fit a part before adding decals.'}</p>
           ) : (
             <p role="status">{notice || (pending.length
               ? `Fit the ${needsLabel(pending)} first.`
@@ -266,9 +321,21 @@ function App() {
           </button>}
           {(ready || error) && (
             <div className="stage-tools">
-              <PaintTools color={paintColor} savedColors={kit.savedColors} active={painting}
-                onColor={selectPaintColor} onToggle={() => setPainting(!painting)} onSave={saveColor} />
-              {complete && <button type="button" className="rebuild" onClick={rebuild}><RotateCcw size={15} /> Build again</button>}
+              {decalsActive ? (
+                <DecalTools shape={decalShape} color={decalColor} selected={selectedDecal}
+                  onShape={(shape) => { setDecalShape(shape); selectDecal(null); }} onColor={changeDecalColor}
+                  onRotate={rotateSelectedDecal} onRemove={removeDecal} />
+              ) : (
+                <PaintTools color={paintColor} savedColors={kit.savedColors} active={painting}
+                  onColor={selectPaintColor} onToggle={() => toggleTool('paint')} onSave={saveColor} />
+              )}
+              <div className="stage-mode-controls">
+                {decalsActive && <button className="paint-button paint-toggle" type="button" aria-pressed={false}
+                  onClick={() => toggleTool('paint')}>Paint</button>}
+                {!error && <button className="paint-button decal-toggle" type="button" aria-pressed={decalsActive}
+                  onClick={() => toggleTool('decal')}>Decals</button>}
+                {complete && <button type="button" className="rebuild" onClick={rebuild}><RotateCcw size={15} /> Build again</button>}
+              </div>
             </div>
           )}
         </div>

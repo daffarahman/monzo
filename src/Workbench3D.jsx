@@ -3,6 +3,7 @@ import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { DoubleSide, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import DecalInteraction, { DecalLayer, rotateDecal, useDecalMasks } from './Decals3D.jsx';
 import { IDS, PRIMER } from './kit.js';
 import { renderThumbnails } from './thumbnails.js';
 
@@ -66,12 +67,16 @@ function Camera({ dragging, cameraApi }) {
   return null;
 }
 
-function InstalledPart({ part, color, selected, drop, reduced, onPick }) {
+function InstalledPart({ id, part, partMeshes, color, selected, drop, reduced, onPick, children }) {
   const mesh = useRef();
   const invalidate = useThree((state) => state.invalidate);
   const start = useMemo(() => drop && !reduced
     ? (drop.from ?? part.position.clone().add(new Vector3(0, 0.55, 0.42)))
     : part.position, [drop, part, reduced]);
+  useLayoutEffect(() => {
+    partMeshes.current[id] = mesh.current;
+    return () => { delete partMeshes.current[id]; };
+  }, [id, partMeshes]);
   useFrame((_, delta) => {
     if (!mesh.current || mesh.current.position.distanceToSquared(part.position) < 0.00001) return;
     mesh.current.position.lerp(part.position, 1 - Math.exp(-16 * delta));
@@ -79,21 +84,26 @@ function InstalledPart({ part, color, selected, drop, reduced, onPick }) {
     invalidate();
   });
   return (
-    <mesh ref={mesh} position={start} geometry={part.geometry} castShadow
+    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow
       onClick={(event) => { if (event.delta <= 6) { event.stopPropagation(); onPick(event); } }}>
       <meshStandardMaterial color={color} roughness={0.74} metalness={0.04} side={DoubleSide}
         emissive="#80642c" emissiveIntensity={selected ? 0.11 : 0} />
+      {children}
     </mesh>
   );
 }
 
-function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, actions, interaction, onThumbnails }) {
+function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, actions, interaction, onThumbnails }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
   const { camera, gl, invalidate } = useThree();
   const cameraApi = useRef();
   const floating = useRef();
   const drag = useRef(null);
+  const partMeshes = useRef({});
   const [preview, setPreview] = useState(null);
+  const [movingDecal, setMovingDecal] = useState(null);
+  const decalMasks = useDecalMasks();
+  const decals = movingDecal ? kit.decals.map((decal) => decal.id === movingDecal.id ? movingDecal : decal) : kit.decals;
   const parts = useMemo(() => Object.fromEntries(IDS.map((id) => {
     const part = gltf.nodes[id];
     part.geometry.computeBoundingBox();
@@ -157,6 +167,7 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, actions, in
         return raycaster.ray.intersectPlane(plane, new Vector3());
       },
       cancel,
+      rotate(decal, clockwise) { return rotateDecal(decal, clockwise, camera); },
       reset() { cameraApi.current?.(); },
     };
     return () => { interaction.current = undefined; };
@@ -178,6 +189,7 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, actions, in
   return (
     <>
       <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} />
+      <DecalInteraction actions={actions} partMeshes={partMeshes} onPreview={setMovingDecal} />
       <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.78} />
       <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.65} castShadow
         shadow-mapSize={[1024, 1024]} shadow-camera-top={6} shadow-camera-bottom={-6}
@@ -189,12 +201,19 @@ function Model({ kit, selected, fitTarget, dragId, lastFit, reduced, actions, in
         <shadowMaterial opacity={0.19} depthWrite={false} />
       </mesh>
       {kit.fitted.map((id) => (
-        <InstalledPart key={id} part={parts[id]} color={kit.paint[id] || PRIMER} selected={id === selected}
+        <InstalledPart key={id} id={id} part={parts[id]} partMeshes={partMeshes}
+          color={kit.paint[id] || PRIMER} selected={id === selected}
           drop={lastFit?.id === id ? lastFit : null} reduced={reduced} onPick={(event) => {
-            const { fitTarget: target, fit, pick } = actions.current;
+            const { fitTarget: target, fit, pick, decalsActive } = actions.current;
+            if (decalsActive) return;
             if (target && hit(target, event.clientX, event.clientY, gl.domElement.getBoundingClientRect())) fit(target);
             else pick(id);
-          }} />
+          }}>
+          {decals.filter((decal) => decal.partId === id).map((decal, index) => (
+            <DecalLayer key={decal.id} decal={decal} surface={parts[id].geometry} masks={decalMasks[decal.shape]}
+              selected={decal.id === selectedDecalId} order={index + 1} />
+          ))}
+        </InstalledPart>
       ))}
       {fitTarget && (
         <mesh position={parts[fitTarget].position} geometry={parts[fitTarget].geometry} visible={Boolean(dragId && preview)}

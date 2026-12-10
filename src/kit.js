@@ -1,3 +1,5 @@
+import { DECAL_SHAPES } from './decals.js';
+
 const carrierShells = ['carrier-shell-l', 'carrier-shell-r'];
 const orbiterShells = ['orbiter-shell-l', 'orbiter-shell-r'];
 
@@ -41,7 +43,25 @@ export function nextPart(fitted) {
 
 const storageKey = 'shuttle-carrier-kit-v1';
 const hexColor = /^#[0-9a-f]{6}$/i;
-export const EMPTY_KIT = { fitted: [], paint: {}, savedColors: [] };
+export const EMPTY_KIT = { fitted: [], paint: {}, savedColors: [], decals: [] };
+
+function isVector(value, length) {
+  return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+}
+
+function readDecals(decals, fitted) {
+  if (!Array.isArray(decals)) return [];
+  const ids = new Set();
+  return decals.filter((decal) => {
+    if (!decal || typeof decal.id !== 'string' || ids.has(decal.id) || !fitted.includes(decal.partId)
+      || typeof decal.shape !== 'string' || !Object.hasOwn(DECAL_SHAPES, decal.shape)
+      || typeof decal.color !== 'string' || !hexColor.test(decal.color)
+      || !isVector(decal.center, 3) || !isVector(decal.orientation, 4)
+      || Math.abs(Math.hypot(...decal.orientation) - 1) > 0.001) return false;
+    ids.add(decal.id);
+    return true;
+  });
+}
 
 export function readKit() {
   try {
@@ -55,7 +75,7 @@ export function readKit() {
     const savedColors = Array.isArray(saved.savedColors)
       ? [...new Set(saved.savedColors.filter((color) => typeof color === 'string' && hexColor.test(color)).map((color) => color.toLowerCase()))]
       : [];
-    return { fitted, paint, savedColors };
+    return { fitted, paint, savedColors, decals: readDecals(saved.decals, fitted) };
   } catch {
     return EMPTY_KIT;
   }
