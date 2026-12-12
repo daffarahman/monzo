@@ -27,7 +27,7 @@ export function rotateDecal(decal, angle, camera) {
   return { ...decal, orientation: projectedRotation(right, normal, view).toArray() };
 }
 
-function makeMask(shape, outline) {
+function makeMask(shape) {
   const canvas = document.createElement('canvas');
   const size = 128;
   // Outside the sticker, clamped texture coordinates must sample transparent pixels.
@@ -38,8 +38,7 @@ function makeMask(shape, outline) {
     const y = 0.5 - (row + 0.5) / size;
     for (let column = 0; column < size; column++) {
       const x = (column + 0.5) / size - 0.5;
-      if (insideDecal(shape, x, y) && (!outline || !insideDecal(shape, x * 1.12, y * 1.12)
-        || (shape === 'ring' && !insideDecal(shape, x / 1.12, y / 1.12)))) {
+      if (insideDecal(shape, x, y)) {
         const pixel = (row * size + column) * 4;
         image.data.fill(255, pixel, pixel + 4);
       }
@@ -53,7 +52,7 @@ function makeMask(shape, outline) {
   return texture;
 }
 
-function makeTextMask(text, outline) {
+function makeTextMask(text) {
   const { width, height, left, baseline } = measureStickerText(text);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -61,43 +60,27 @@ function makeTextMask(text, outline) {
   const ctx = canvas.getContext('2d');
   ctx.font = STICKER_TEXT_FONT;
   ctx.fillStyle = '#fff';
-  if (outline) {
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 5;
-    ctx.lineJoin = 'round';
-    ctx.strokeText(text, left, baseline);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillText(text, left, baseline);
-  } else {
-    ctx.fillText(text, left, baseline);
-    ctx.globalCompositeOperation = 'source-in';
-    ctx.fillRect(0, 0, width, height);
-  }
+  ctx.fillText(text, left, baseline);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillRect(0, 0, width, height);
   const texture = new CanvasTexture(canvas);
   texture.minFilter = LinearFilter;
   return texture;
 }
 
 function disposeMasks(masks) {
-  for (const { fill, outline } of Object.values(masks)) {
-    fill.dispose();
-    outline.dispose();
-  }
+  for (const mask of Object.values(masks)) mask.dispose();
 }
 
 export function useDecalMasks() {
-  const masks = useMemo(() => Object.fromEntries(Object.keys(DECAL_SHAPES).map((shape) => [shape, {
-    fill: makeMask(shape, false), outline: makeMask(shape, true),
-  }])), []);
+  const masks = useMemo(() => Object.fromEntries(Object.keys(DECAL_SHAPES).map((shape) => [shape, makeMask(shape)])), []);
   useEffect(() => () => disposeMasks(masks), [masks]);
   return masks;
 }
 
 export function useTextDecalMasks(decals) {
   const textKey = JSON.stringify([...new Set(decals.filter(({ shape }) => shape === 'text').map(({ text }) => text))]);
-  const masks = useMemo(() => Object.fromEntries(JSON.parse(textKey).map((text) => [text, {
-    fill: makeTextMask(text, false), outline: makeTextMask(text, true),
-  }])), [textKey]);
+  const masks = useMemo(() => Object.fromEntries(JSON.parse(textKey).map((text) => [text, makeTextMask(text)])), [textKey]);
   useEffect(() => () => disposeMasks(masks), [masks]);
   return masks;
 }
@@ -132,7 +115,7 @@ function projectDecal(surface, center, orientation, width, height) {
   return geometry;
 }
 
-export function DecalLayer({ decal, anchorPosition, part, masks, editor, order }) {
+export function DecalLayer({ decal, anchorPosition, part, mask, editor, order }) {
   const { center, orientation } = decal;
   const { geometry: surface, position } = part;
   const origin = useMemo(() => decalCenterInPart(center, anchorPosition, position), [center, anchorPosition, position]);
@@ -146,13 +129,11 @@ export function DecalLayer({ decal, anchorPosition, part, masks, editor, order }
   if (!geometry) return null;
 
   return (
-    <>
-      <mesh geometry={geometry} raycast={NO_HIT} renderOrder={order}>
-        <meshStandardMaterial color={decal.color} map={masks.fill} roughness={0.74} metalness={0.04}
-          alphaTest={0.5} depthWrite={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
-      </mesh>
-      {editor && <DecalPreview decal={decal} editor={editor} geometry={geometry} origin={origin} outline={masks.outline} order={1000 + order} />}
-    </>
+    <mesh geometry={geometry} raycast={NO_HIT} renderOrder={order}>
+      <meshStandardMaterial color={decal.color} map={mask} roughness={0.74} metalness={0.04}
+        alphaTest={0.5} depthWrite={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
+      {editor && <DecalPreview decal={decal} editor={editor} geometry={geometry} origin={origin} />}
+    </mesh>
   );
 }
 
@@ -196,7 +177,7 @@ function updateDecalUVs(geometry, decal, origin) {
   uv.needsUpdate = true;
 }
 
-function DecalPreview({ decal, editor, geometry, origin, outline, order }) {
+function DecalPreview({ decal, editor, geometry, origin }) {
   const lastProjection = useRef(null);
   useFrame(() => {
     const current = editor.preview ?? decal;
@@ -205,12 +186,7 @@ function DecalPreview({ decal, editor, geometry, origin, outline, order }) {
       lastProjection.current = { decal: current, geometry };
     }
   });
-  return (
-    <mesh geometry={geometry} raycast={NO_HIT} renderOrder={order}>
-      <meshBasicMaterial color="#ffe0a0" map={outline} alphaTest={0.5} depthWrite={false}
-        polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
-    </mesh>
-  );
+  return null;
 }
 
 export function DecalAnchor({ decal, editor }) {

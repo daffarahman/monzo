@@ -374,13 +374,6 @@
   user-select: none;
   -webkit-touch-callout: none;
 }
-.decal-edit::before {
-  content: '';
-  position: absolute;
-  inset: 22px;
-  border: 1px solid #fffdf4;
-  box-shadow: 0 0 0 1px #222a2370, inset 0 0 0 1px #222a2350;
-}
 .decal-edit > * {
   position: relative;
   touch-action: none;
@@ -397,7 +390,6 @@
   z-index: 2;
   cursor: grabbing;
 }
-.decal-edit[data-rotating]::before,
 .decal-edit[data-rotating] > :not(.decal-rotate) { visibility: hidden; }
 .decal-remove { grid-area: 3 / 1; }
 .decal-resize { grid-area: 3 / 3; cursor: nwse-resize; }

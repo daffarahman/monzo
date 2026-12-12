@@ -289,7 +289,7 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
           }}>
           {decals.map((decal, index) => (
             <DecalLayer key={decal.id} decal={decal} anchorPosition={parts[decal.partId].position}
-              part={parts[id]} masks={decal.shape === 'text' ? textMasks[decal.text] : decalMasks[decal.shape]}
+              part={parts[id]} mask={decal.shape === 'text' ? textMasks[decal.text] : decalMasks[decal.shape]}
               editor={decal === selectedDecal ? decalEditor : null} order={index + 1} />
           ))}
         </InstalledPart>
