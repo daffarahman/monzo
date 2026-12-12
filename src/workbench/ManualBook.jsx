@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { nextPart } from './kit.js';
 import { createManualDiagrams } from './manualDiagrams.js';
 import './manual.css';
 
@@ -28,7 +27,7 @@ function Page({ side, step, model, diagrams }) {
   );
 }
 
-export default function ManualBook({ model, assets, fitted, reduced }) {
+export default function ManualBook({ model, assets, spread, onSpreadChange, reduced }) {
   const diagrams = useMemo(() => createManualDiagrams(model, assets), [model, assets]);
   useEffect(() => () => diagrams.dispose(), [diagrams]);
 
@@ -36,10 +35,6 @@ export default function ManualBook({ model, assets, fitted, reduced }) {
   const count = model.partIds.length;
   const last = Math.ceil(count / 2);
   const first = 1 - count % 2;
-  const next = model.partIds.indexOf(nextPart(model, fitted));
-  const suggested = !fitted.length ? 0 : next < 0 ? last : 1 + Math.floor(Math.max(0, next - first) / 2);
-  const previous = useRef(suggested);
-  const [spread, setSpread] = useState(suggested);
   const [expanded, setExpanded] = useState(false);
   const [turn, setTurn] = useState(null);
   const leaf = useRef(null);
@@ -87,15 +82,8 @@ export default function ManualBook({ model, assets, fitted, reduced }) {
   function turnTo(value, progress = 0) {
     const to = clamp(value);
     setTurn(reduced || to === spread ? null : { from: spread, to, progress });
-    setSpread(to);
+    onSpreadChange(to);
   }
-
-  // Follow the build only while the reader is on the current instructions.
-  useEffect(() => {
-    if (previous.current === suggested) return;
-    if (previous.current === spread && !gesture.current) turnTo(suggested);
-    previous.current = suggested;
-  }, [suggested, spread]);
 
   const forward = turn && turn.to > turn.from;
   const angle = forward ? -180 : 180;

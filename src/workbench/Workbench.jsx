@@ -137,6 +137,7 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
 export default function Workbench({ model, onBack }) {
   const [kit, setKit] = useState(() => readKit(model));
   const [partOrder, setPartOrder] = useState(() => shuffleParts(model.partIds));
+  const [manualSpread, setManualSpread] = useState(0);
   const [selected, setSelected] = useState(() => nextPart(model, kit.fitted) ?? null);
   const [paintColor, setPaintColor] = useState(PRIMER);
   const [paintOpacity, setPaintOpacity] = useState(100);
@@ -418,7 +419,8 @@ export default function Workbench({ model, onBack }) {
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
         ) : <Progress model={model} count={kit.fitted.length} status={modelStatus} />}
-        {building && ready && !error && <ManualBook model={model} assets={assets} fitted={kit.fitted} reduced={reduced} />}
+        {building && ready && !error && <ManualBook model={model} assets={assets} spread={manualSpread}
+          onSpreadChange={setManualSpread} reduced={reduced} />}
         {decalsActive && selectedDecal && <DecalControls key={selectedDecal.id} ref={decalControls}
           decal={selectedDecal} interaction={interaction} onUpdate={updateDecal} onRemove={removeDecal} />}
         {(fitTarget || canDisassemble) && <div className="stage-actions">
