@@ -68,6 +68,11 @@ function App() {
     else navigate(to, true);
   }
 
+  function selectModel(nextModel) {
+    setSelection(nextModel);
+    navigate('/', true);
+  }
+
   if (building) {
     return (
       <Suspense fallback={<main aria-busy="true" aria-label={model.name} />}>
@@ -77,7 +82,7 @@ function App() {
   }
   if (inCollections) {
     return <Collections models={models} selected={selection} detail={collectionModel}
-      onNavigate={navigate} onSelect={setSelection} onBack={() => backTo(collectionModel ? collectionsPath : '/')} />;
+      onNavigate={navigate} onSelect={selectModel} onBack={() => backTo(collectionModel ? collectionsPath : '/')} />;
   }
   return <MainMenu model={selection} onCollections={() => navigate(collectionsPath)}
     onBuild={() => navigate(buildUrl(selection))} />;

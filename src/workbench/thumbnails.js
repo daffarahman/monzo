@@ -16,7 +16,7 @@ export function renderThumbnails(renderer, parts, definitions) {
   const scene = new Scene();
   const target = new WebGLRenderTarget(width, height);
   target.texture.colorSpace = SRGBColorSpace;
-  const material = new MeshPhysicalMaterial({ ...plasticFinish, color: '#9caaa9' });
+  const material = new MeshPhysicalMaterial(plasticFinish);
   const mesh = new Mesh(undefined, material);
   const sky = new HemisphereLight('#f9fbf3', '#687774', 1.9);
   const lamp = new DirectionalLight('#fff4de', 3.1);
@@ -35,6 +35,7 @@ export function renderThumbnails(renderer, parts, definitions) {
     renderer.setClearColor(0, 0);
     for (const [id, part] of Object.entries(parts)) {
       mesh.geometry = part.geometry;
+      material.color.set(definitions[id].defaultColor ?? '#9caaa9');
       camera.position.fromArray(definitions[id].thumbnailEye ?? [6, 5.3, 6.5]);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld();

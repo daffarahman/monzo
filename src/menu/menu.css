@@ -6,6 +6,15 @@
   overflow: hidden;
   background: #28322f;
 }
+.game-logo {
+  position: absolute;
+  z-index: 1;
+  top: max(clamp(16px, 3.5dvh, 32px), env(safe-area-inset-top));
+  left: max(clamp(16px, 3.5vw, 36px), env(safe-area-inset-left));
+  width: clamp(112px, 14vw, 184px);
+  height: auto;
+  filter: invert(1);
+}
 .model-showcase, .menu-layout { height: 100%; }
 .menu-layout {
   display: grid;
@@ -209,7 +218,7 @@
 .collection-grid {
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(256px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   align-items: center;
   gap: clamp(24px, 4vw, 56px);
   margin-block: 0;
@@ -287,8 +296,7 @@
 }
 
 @media (max-width: 767px), (max-height: 480px) and (pointer: coarse) {
-  .collection-grid, .collection-detail { grid-template-columns: minmax(0, 1fr); }
-  .collection-grid { gap: 32px; }
+  .collection-detail { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-aspect-ratio: 1/1) {

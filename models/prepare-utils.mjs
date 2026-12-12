@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { Box3, ShapeUtils, Vector2, Vector3 } from 'three';
+import { Box3, Matrix3, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three';
 
 export async function readGlb(input) {
   const source = await readFile(input);
@@ -15,6 +15,35 @@ export async function readGlb(input) {
     return new ArrayType(originalBin.buffer, originalBin.byteOffset + (view.byteOffset ?? 0) + byteOffset, count * shape);
   }
   return { doc, accessor };
+}
+
+// Bake the node transforms of static, single-primitive meshes into their vertices.
+export function sceneMeshes(doc, accessor) {
+  const meshes = [];
+  function collect(index, parent) {
+    const node = doc.nodes[index];
+    const matrix = parent.clone();
+    if (node.matrix) matrix.multiply(new Matrix4().fromArray(node.matrix));
+    if (node.mesh !== undefined) {
+      const primitive = doc.meshes[node.mesh].primitives[0];
+      const positions = accessor(primitive.attributes.POSITION);
+      const normals = accessor(primitive.attributes.NORMAL);
+      const normalMatrix = new Matrix3().getNormalMatrix(matrix);
+      const vertices = Array.from({ length: positions.length / 3 }, (_, i) => ({
+        p: new Vector3().fromArray(positions, i * 3).applyMatrix4(matrix),
+        n: new Vector3().fromArray(normals, i * 3).applyNormalMatrix(normalMatrix),
+      }));
+      const indices = accessor(primitive.indices);
+      const mirrored = matrix.determinant() < 0;
+      meshes[node.mesh] = Array.from({ length: indices.length / 3 }, (_, i) => {
+        const a = i * 3;
+        return [vertices[indices[a]], vertices[indices[a + (mirrored ? 2 : 1)]], vertices[indices[a + (mirrored ? 1 : 2)]]];
+      });
+    }
+    for (const child of node.children ?? []) collect(child, matrix);
+  }
+  for (const root of doc.scenes[doc.scene ?? 0].nodes) collect(root, new Matrix4());
+  return meshes;
 }
 
 export const keyAt = (position, resolution = 1500) => position.toArray().map((v) => Math.round(v * resolution)).join(',');

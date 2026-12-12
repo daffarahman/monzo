@@ -6,7 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "prepare-kit": "node models/space-shuttle-nasa-transport/prepare.mjs && node models/messerchmit-bf-109/prepare.mjs"
+    "prepare-kit": "node models/space-shuttle-nasa-transport/prepare.mjs && node models/messerchmit-bf-109/prepare.mjs && node models/curtiss-p40/prepare.mjs && node models/sopwith-camel/prepare.mjs && node models/nissan-skyline-r32/prepare.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.2.7",

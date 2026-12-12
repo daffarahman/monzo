@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { LibraryBig, Wrench } from 'lucide-react';
+import logo from '../assets/logo.svg';
 import IconButton from '../ui/IconButton.jsx';
 import KitBox from './KitBox.jsx';
 
@@ -53,6 +54,7 @@ function Turntable({ model }) {
 export default function MainMenu({ model, onCollections, onBuild }) {
   return (
     <main className="main-menu" aria-label="Main menu">
+      <img className="game-logo" src={logo} alt="Kito" width={1012} height={366} draggable={false} />
       <section className="model-showcase" aria-label={model.name}>
         <div className="wrap menu-layout">
           <div className="menu-display"><Turntable model={model} /></div>
