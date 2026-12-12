@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, Lock, Paintbrush, Sticker, Wrench } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Camera, ChevronDown, Paintbrush, Sticker, Wrench } from 'lucide-react';
 import Workbench3D from './Workbench3D.jsx';
+import ManualBook from './ManualBook.jsx';
 import ColorPalette from './ColorPalette.jsx';
 import DecalTools from './DecalTools.jsx';
 import DecalControls from './DecalControls.jsx';
@@ -41,27 +42,48 @@ function ModeMenu({ menuRef, onMode }) {
   );
 }
 
-function PartsRail({ model, kit, selected, thumbnails, dragId, pick, start }) {
+function shuffleParts(ids) {
+  const order = [...ids];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+function PartsRail({ model, order, fitted, selected, thumbnails, dragId, pick, start, reduced }) {
+  const list = useRef(null);
+  const remaining = useMemo(() => {
+    const installed = new Set(fitted);
+    return order.filter((id) => !installed.has(id));
+  }, [order, fitted]);
+  const previous = useRef(remaining);
+  useLayoutEffect(() => {
+    const rows = list.current.children;
+    const before = previous.current;
+    previous.current = remaining;
+    if (reduced || remaining.length >= before.length || rows.length < 2) return;
+    const gap = rows[1].offsetTop - rows[0].offsetTop;
+    const first = remaining.findIndex((id, i) => before[i] !== id);
+    if (first < 0) return;
+    const { scrollTop, clientHeight } = list.current;
+    const end = Math.min(rows.length, Math.ceil((scrollTop + clientHeight) / gap));
+    for (let i = Math.max(first, Math.floor(scrollTop / gap)); i < end; i++) {
+      rows[i].animate([{ transform: `translateY(${gap}px)` }, { transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(.22,.68,.22,1)' });
+    }
+  }, [remaining, reduced]);
   return (
-    <div className="rail-scroll part-scroll" role="group" aria-label="Parts">
-      {model.partIds.map((id) => {
-        const fitted = kit.fitted.includes(id);
-        const locked = !fitted && missingParts(model, id, kit.fitted).length > 0;
-        const state = fitted ? 'fitted' : locked ? 'requires other parts' : 'ready to fit';
-        return (
-          <button type="button" key={id} className="part"
-            data-part={id} data-state={fitted ? 'fitted' : locked ? 'locked' : 'ready'}
-            data-dragging={dragId === id || undefined} aria-pressed={selected === id}
-            aria-label={`${model.parts[id].name}, ${state}`}
-            onPointerDown={(event) => start(event, id)}
-            onClick={(event) => { if (event.detail === 0) pick(id); }}>
-            {thumbnails[id] && <img src={thumbnails[id]} alt="" draggable={false} />}
-            {(fitted || locked) && <span className="part-mark" aria-hidden="true">
-              {fitted ? <Check size={15} strokeWidth={3} /> : <Lock size={13} strokeWidth={2.5} />}
-            </span>}
-          </button>
-        );
-      })}
+    <div ref={list} className="rail-scroll part-scroll" role="group" aria-label="Parts">
+      {remaining.map((id) => (
+        <button type="button" key={id} className="part" data-part={id}
+          data-dragging={dragId === id || undefined} aria-pressed={selected === id}
+          aria-label={model.parts[id].name}
+          onPointerDown={(event) => start(event, id)}
+          onClick={(event) => { if (event.detail === 0) pick(id); }}>
+          {thumbnails[id] && <img src={thumbnails[id]} alt="" draggable={false} />}
+        </button>
+      ))}
     </div>
   );
 }
@@ -114,6 +136,7 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
 
 export default function Workbench({ model, onBack }) {
   const [kit, setKit] = useState(() => readKit(model));
+  const [partOrder, setPartOrder] = useState(() => shuffleParts(model.partIds));
   const [selected, setSelected] = useState(() => nextPart(model, kit.fitted) ?? null);
   const [paintColor, setPaintColor] = useState(PRIMER);
   const [paintOpacity, setPaintOpacity] = useState(100);
@@ -122,7 +145,7 @@ export default function Workbench({ model, onBack }) {
   const [decalColor, setDecalColor] = useState(WHITE);
   const [decalText, setDecalText] = useState('');
   const [selectedDecalId, setSelectedDecalId] = useState(null);
-  const [thumbnails, setThumbnails] = useState({});
+  const [assets, setAssets] = useState(null);
   const [dragId, setDragId] = useState(null);
   const [lastFit, setLastFit] = useState(null);
   const [error, setError] = useState(false);
@@ -146,8 +169,8 @@ export default function Workbench({ model, onBack }) {
     focus?.focus({ preventScroll: true });
   }, [mode]);
   const renderError = useCallback(() => setError(true), []);
-  const partsReady = useCallback((images, meshes) => {
-    setThumbnails(images);
+  const partsReady = useCallback((thumbnails, meshes, renderer) => {
+    setAssets({ thumbnails, meshes, renderer });
     setKit((previous) => restoreDecals(previous, model.parts, meshes, model.previousPivots));
   }, [model]);
 
@@ -161,8 +184,8 @@ export default function Workbench({ model, onBack }) {
   const unfitted = assemblySelection && !kit.fitted.includes(assemblySelection);
   const fitTarget = unfitted && !missingParts(model, assemblySelection, kit.fitted).length ? assemblySelection : null;
   const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
-  const canRebuild = mode === 'menu' && kit.fitted.length === model.partIds.length;
-  const ready = Object.keys(thumbnails).length > 0;
+  const canDisassemble = mode === 'menu' && kit.fitted.length > 0;
+  const ready = assets !== null;
 
   function pick(id) {
     if (building) setSelected(id);
@@ -321,8 +344,9 @@ export default function Workbench({ model, onBack }) {
     });
   }
 
-  function rebuild() {
+  function disassemble() {
     setKit((previous) => ({ ...EMPTY_KIT, savedColors: previous.savedColors }));
+    setPartOrder(shuffleParts(model.partIds));
     setLastFit(null);
     setSelected(nextPart(model, EMPTY_KIT.fitted) ?? null);
     interaction.current?.reset();
@@ -364,8 +388,8 @@ export default function Workbench({ model, onBack }) {
       <aside className="rail" aria-label={MODES.find(({ id }) => id === mode)?.label ?? 'Tools'}>
         <BackButton ref={backRef} onClick={mode === 'menu' ? onBack : () => changeMode('menu')} />
         {mode === 'menu' && <ModeMenu menuRef={menuRef} onMode={changeMode} />}
-        {building && <PartsRail model={model} kit={kit} selected={assemblySelection} thumbnails={thumbnails} dragId={dragId}
-          pick={pick} start={start} />}
+        {building && <PartsRail model={model} order={partOrder} fitted={kit.fitted} selected={assemblySelection}
+          thumbnails={assets?.thumbnails ?? {}} dragId={dragId} pick={pick} start={start} reduced={reduced} />}
       </aside>
       {(painting || decalsActive) && <ColorPalette label={painting ? 'Paint' : 'Sticker'} color={paletteColor}
         savedColors={kit.savedColors} onColor={painting ? setPaintColor : changeDecalColor} onSave={() => saveColor(paletteColor)}>
@@ -394,13 +418,15 @@ export default function Workbench({ model, onBack }) {
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
         ) : <Progress model={model} count={kit.fitted.length} status={modelStatus} />}
+        {building && ready && !error && <ManualBook model={model} assets={assets} fitted={kit.fitted} reduced={reduced} />}
         {decalsActive && selectedDecal && <DecalControls key={selectedDecal.id} ref={decalControls}
           decal={selectedDecal} interaction={interaction} onUpdate={updateDecal} onRemove={removeDecal} />}
-        {(fitTarget || canRebuild) && <div className="stage-actions">
+        {(fitTarget || canDisassemble) && <div className="stage-actions">
           {fitTarget && <button className="keyboard-fit" type="button" onClick={() => fit(fitTarget)}>
             Fit {model.parts[fitTarget].name.toLowerCase()}
           </button>}
-          {canRebuild && <IconButton icon={DisassembleIcon} label="Build again" showLabel onClick={rebuild} />}
+          {canDisassemble && <IconButton icon={DisassembleIcon} label="Disassemble" showLabel onClick={disassemble}
+            title="Return all parts to the tray and clear paint and stickers" />}
         </div>}
         <audio ref={snapAudio} src={partSnap} preload="auto" hidden />
       </div>

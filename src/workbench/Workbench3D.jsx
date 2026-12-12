@@ -183,7 +183,7 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
   const normal = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts, model.parts), parts));
+    const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts, model.parts), parts, gl));
     return () => cancelAnimationFrame(frame);
   }, [gl, onThumbnails, parts, model]);
   useEffect(() => () => proxies.material.dispose(), [proxies]);
