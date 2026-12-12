@@ -254,6 +254,7 @@
   border-radius: 8px;
   background: #303733;
 }
+.model-info h1 { text-wrap: balance; }
 .model-info p {
   max-width: 34ch;
   margin: 12px 0 28px;
