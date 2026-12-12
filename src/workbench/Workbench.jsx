@@ -134,11 +134,11 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
   );
 }
 
-export default function Workbench({ model, onBack }) {
+export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
   const [kit, setKit] = useState(() => readKit(model));
   const [partOrder, setPartOrder] = useState(() => shuffleParts(model.partIds));
   const [manualSpread, setManualSpread] = useState(0);
-  const [selected, setSelected] = useState(() => nextPart(model, kit.fitted) ?? null);
+  const [selected, setSelected] = useState(null);
   const [paintColor, setPaintColor] = useState(PRIMER);
   const [paintOpacity, setPaintOpacity] = useState(100);
   const [mode, setMode] = useState('menu');
@@ -182,8 +182,9 @@ export default function Workbench({ model, onBack }) {
   const photoActive = mode === 'photo';
   const photoCamera = usePhotoCamera(photoActive);
   const assemblySelection = building ? selected : null;
-  const unfitted = assemblySelection && !kit.fitted.includes(assemblySelection);
-  const fitTarget = unfitted && !missingParts(model, assemblySelection, kit.fitted).length ? assemblySelection : null;
+  const candidate = building ? (assemblySelection ?? nextPart(model, kit.fitted)) : null;
+  const unfitted = candidate && !kit.fitted.includes(candidate);
+  const fitTarget = unfitted && !missingParts(model, candidate, kit.fitted).length ? candidate : null;
   const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
   const canDisassemble = mode === 'menu' && kit.fitted.length > 0;
   const ready = assets !== null;
@@ -208,10 +209,9 @@ export default function Workbench({ model, onBack }) {
 
   function fit(id, from = null) {
     if (kit.fitted.includes(id) || missingParts(model, id, kit.fitted).length) return;
-    const updated = [...kit.fitted, id];
     setKit((previous) => previous.fitted.includes(id) ? previous : { ...previous, fitted: [...previous.fitted, id] });
     setLastFit({ id, from });
-    setSelected(nextPart(model, updated) ?? null);
+    setSelected(null);
 
     const sound = snapAudio.current;
     sound.currentTime = 0;
@@ -339,17 +339,11 @@ export default function Workbench({ model, onBack }) {
     };
   }, []);
 
-  function saveColor(color) {
-    setKit((previous) => previous.savedColors.includes(color) ? previous : {
-      ...previous, savedColors: [...previous.savedColors, color],
-    });
-  }
-
   function disassemble() {
-    setKit((previous) => ({ ...EMPTY_KIT, savedColors: previous.savedColors }));
+    setKit(EMPTY_KIT);
     setPartOrder(shuffleParts(model.partIds));
     setLastFit(null);
-    setSelected(nextPart(model, EMPTY_KIT.fitted) ?? null);
+    setSelected(null);
     interaction.current?.reset();
     changeMode('build');
   }
@@ -393,7 +387,7 @@ export default function Workbench({ model, onBack }) {
           thumbnails={assets?.thumbnails ?? {}} dragId={dragId} pick={pick} start={start} reduced={reduced} />}
       </aside>
       {(painting || decalsActive) && <ColorPalette label={painting ? 'Paint' : 'Sticker'} color={paletteColor}
-        savedColors={kit.savedColors} onColor={painting ? setPaintColor : changeDecalColor} onSave={() => saveColor(paletteColor)}>
+        savedColors={savedColors} onColor={painting ? setPaintColor : changeDecalColor} onSave={() => onSaveColor(paletteColor)}>
         {painting && <PaintOpacity opacity={paintOpacity} onOpacity={setPaintOpacity} />}
       </ColorPalette>}
       {decalsActive && <div className="sticker-tools">

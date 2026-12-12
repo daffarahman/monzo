@@ -1,5 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { Check } from 'lucide-react';
 import BackButton from '../ui/BackButton.jsx';
+import { readKit } from '../workbench/kit.js';
 import KitBox from './KitBox.jsx';
 
 function ModelDetail({ model, selected, headingRef, onSelect }) {
@@ -49,14 +51,20 @@ export default function Collections({ models, selected, detail, onNavigate, onSe
       {detail ? <ModelDetail model={detail} selected={detail.slug === selected.slug}
         headingRef={headingRef} onSelect={onSelect} /> : (
         <ul className="collection-grid">
-          {models.map((model) => (
-            <li key={model.slug}>
-              <a className="collection-model" href={`/my-collections/${model.slug}`} aria-label={model.name}
-                onClick={openModel}>
-                <KitBox model={model} />
-              </a>
-            </li>
-          ))}
+          {models.map((model) => {
+            const completed = readKit(model).fitted.length === model.partIds.length;
+            return (
+              <li key={model.slug}>
+                <a className="collection-model" href={`/my-collections/${model.slug}`}
+                  aria-label={completed ? `${model.name}, completed` : model.name} onClick={openModel}>
+                  <KitBox model={model} />
+                  {completed && <span className="collection-complete" title="Completed" aria-hidden="true">
+                    <Check size={18} strokeWidth={3} />
+                  </span>}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       )}
     </main>

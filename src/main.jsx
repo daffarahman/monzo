@@ -7,6 +7,7 @@ import '@fontsource/inter/latin-700.css';
 import { findModel, models } from '../models/index.js';
 import MainMenu from './menu/MainMenu.jsx';
 import Collections from './menu/Collections.jsx';
+import { SAVED_COLORS_KEY, readSavedColors, saveSavedColors } from './workbench/kit.js';
 import './style.css';
 import './menu/menu.css';
 
@@ -26,6 +27,7 @@ function readSelection() {
 function App() {
   const [url, setUrl] = useState(() => new URL(window.location.href));
   const [selection, setSelection] = useState(readSelection);
+  const [savedColors, setSavedColors] = useState(() => readSavedColors(models));
   const path = url.pathname.replace(/\/$/, '');
   const building = path === '/build';
   const collectionRoute = /^\/my-collections(?:\/([^/]+))?$/.exec(path);
@@ -39,6 +41,19 @@ function App() {
     window.addEventListener('popstate', followHistory);
     return () => window.removeEventListener('popstate', followHistory);
   }, []);
+
+  useEffect(() => {
+    function syncColors(event) {
+      if (event.key !== SAVED_COLORS_KEY) return;
+      const colors = readSavedColors(models);
+      setSavedColors((previous) => colors.every((color) => previous.includes(color))
+        ? previous : [...new Set([...previous, ...colors])]);
+    }
+    window.addEventListener('storage', syncColors);
+    return () => window.removeEventListener('storage', syncColors);
+  }, []);
+
+  useEffect(() => { saveSavedColors(savedColors); }, [savedColors]);
 
   useEffect(() => {
     if (building && !requested) {
@@ -73,10 +88,15 @@ function App() {
     navigate('/', true);
   }
 
+  function saveColor(color) {
+    setSavedColors((previous) => previous.includes(color) ? previous : [...previous, color]);
+  }
+
   if (building) {
     return (
       <Suspense fallback={<main aria-busy="true" aria-label={model.name} />}>
-        <Workbench key={model.slug} model={model} onBack={() => navigate('/')} />
+        <Workbench key={model.slug} model={model} savedColors={savedColors} onSaveColor={saveColor}
+          onBack={() => navigate('/')} />
       </Suspense>
     );
   }

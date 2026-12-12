@@ -229,12 +229,11 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
         invalidate();
       },
       reset() { cameraApi.current?.(); },
-      capture(video, mirrored) {
+      async capture(video, mirrored) {
         // Read immediately after rendering so the WebGL drawing buffer can be discarded normally.
-        return new Promise((resolve) => {
-          gl.render(scene, camera);
-          photoCanvas(gl.domElement, video, mirrored).toBlob(resolve, 'image/png');
-        });
+        gl.render(scene, camera);
+        const photo = await photoCanvas(gl.domElement, video, mirrored);
+        return new Promise((resolve) => photo.toBlob(resolve, 'image/png'));
       },
     };
     return () => { interaction.current = undefined; };
