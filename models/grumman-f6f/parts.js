@@ -7,11 +7,13 @@ const front = [2, 3, 9];
 const glass = { defaultColor: '#739ead', defaultOpacity: 0.22 };
 const interior = { defaultColor: '#737861' };
 const charcoal = { defaultColor: '#424950' };
-const rubber = { defaultColor: '#292c31' };
 const metal = { defaultColor: '#858689' };
+const openFrame = { fitAcrossGaps: true };
+const tyre = { defaultColor: '#292c31', fitAcrossGaps: true };
+const exhaust = { ...charcoal, fitAcrossGaps: true };
 
-function part(name, needs, thumbnailEye, finish) {
-  return { name, needs, thumbnailEye, ...finish };
+function part(name, needs, thumbnailEye, options) {
+  return { name, needs, thumbnailEye, ...options };
 }
 
 const fuselage = {
@@ -26,7 +28,7 @@ const fuselage = {
   spine: part('Fuselage spine', ['shell-r'], above),
   'tail-cone': part('Tail cone', ['belly', 'spine'], port),
   'forward-deck': part('Forward deck', ['shell-r'], above),
-  'canopy-frame': part('Canopy frame', ['spine', 'forward-deck'], port),
+  'canopy-frame': part('Canopy frame', ['spine', 'forward-deck'], port, openFrame),
   windscreen: part('Windscreen', ['canopy-frame'], front, glass),
   'front-glass-l': part('Port windscreen pane', ['canopy-frame'], port, glass),
   'front-glass-r': part('Starboard windscreen pane', ['canopy-frame'], starboard, glass),
@@ -40,14 +42,14 @@ const nose = {
   crankcase: part('Engine crankcase', ['firewall'], port, metal),
   'engine-rear': part('Rear cylinder bank', ['crankcase'], front, charcoal),
   'engine-front': part('Front cylinder bank', ['engine-rear'], front, charcoal),
-  'exhaust-l': part('Port exhaust stacks', ['firewall'], [8, -5, 5], charcoal),
-  'exhaust-r': part('Starboard exhaust stacks', ['firewall'], [-8, -5, 5], charcoal),
-  chin: part('Lower cowling', ['engine-front', 'exhaust-l', 'exhaust-r'], below),
+  'exhaust-l': part('Port exhaust stacks', ['firewall'], [8, -5, 5], exhaust),
+  'exhaust-r': part('Starboard exhaust stacks', ['firewall'], [-8, -5, 5], exhaust),
+  chin: part('Lower cowling', ['engine-front', 'exhaust-l', 'exhaust-r'], below, openFrame),
   intake: part('Chin intake', ['chin'], [3, -3, 9], metal),
   'cowl-l': part('Port cowling panel', ['chin'], port),
   'cowl-r': part('Starboard cowling panel', ['chin'], starboard),
   'upper-cowl': part('Upper cowling', ['cowl-l', 'cowl-r'], above),
-  'nose-ring': part('Nose ring', ['upper-cowl', 'intake'], front),
+  'nose-ring': part('Nose ring', ['upper-cowl', 'intake'], front, openFrame),
   'prop-hub': part('Propeller hub', ['nose-ring'], port, metal),
   'blade-l': part('Port propeller blade', ['prop-hub'], front, charcoal),
   'blade-r': part('Starboard propeller blade', ['prop-hub'], front, charcoal),
@@ -87,7 +89,7 @@ function gear(side, label, outside) {
   return {
     [leg]: part(label + ' landing strut', ['well-' + side], outside, metal),
     [hub]: part(label + ' wheel hub', [leg], outside),
-    ['tyre-' + side]: part(label + ' tyre', [hub], outside, rubber),
+    ['tyre-' + side]: part(label + ' tyre', [hub], outside, tyre),
     ['door-' + side]: part(label + ' gear door', [leg], [-outside[0], 3, 4]),
   };
 }
@@ -116,7 +118,7 @@ export const parts = {
   ...gear('r', 'Starboard', starboard),
   'tail-strut': part('Tailwheel strut', ['tail-cone'], port, metal),
   'tail-hub': part('Tailwheel hub and fork', ['tail-strut'], starboard),
-  'tail-tyre': part('Tailwheel tyre', ['tail-hub'], port, rubber),
+  'tail-tyre': part('Tailwheel tyre', ['tail-hub'], port, tyre),
   ...underwing('l', 'Port', 1),
   ...underwing('r', 'Starboard', -1),
 };
