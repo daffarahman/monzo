@@ -6,7 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "prepare-kit": "node models/space-shuttle-nasa-transport/prepare.mjs && node models/messerchmit-bf-109/prepare.mjs && node models/curtiss-p40/prepare.mjs && node models/sopwith-camel/prepare.mjs && node models/nissan-skyline-r32/prepare.mjs && node models/su-27/prepare.mjs && node models/grumman-f6f/prepare.mjs"
+    "prepare-kit": "node models/space-shuttle-nasa-transport/prepare.mjs && node models/messerchmit-bf-109/prepare.mjs && node models/curtiss-p40/prepare.mjs && node models/sopwith-camel/prepare.mjs && node models/su-27/prepare.mjs && node models/grumman-f6f/prepare.mjs && node models/nissan-z-proto/prepare.mjs && node models/nissan-skyline-r34-gtr/prepare.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.2.7",
@@ -18,6 +18,7 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "pngjs": "7.0.0",
     "vite": "^7.2.0"
   }
 }

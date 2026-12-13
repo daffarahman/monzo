@@ -14,7 +14,11 @@ export async function readGlb(input) {
     const ArrayType = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[componentType];
     return new ArrayType(originalBin.buffer, originalBin.byteOffset + (view.byteOffset ?? 0) + byteOffset, count * shape);
   }
-  return { doc, accessor };
+  function image(index) {
+    const { byteOffset = 0, byteLength } = doc.bufferViews[doc.images[index].bufferView];
+    return originalBin.subarray(byteOffset, byteOffset + byteLength);
+  }
+  return { doc, accessor, image };
 }
 
 // Bake the node transforms of static, single-primitive meshes into their vertices.
