@@ -1,0 +1,135 @@
+.menu-tools {
+  --gold: #f4cb83;
+  display: flex;
+  gap: 8px;
+}
+.menu-tools button, .offline-build button {
+  cursor: pointer;
+  transition: transform .15s, background-color .15s;
+}
+.menu-tools button:disabled, .kit-download:disabled { cursor: default; opacity: .65; }
+.menu-tools button:focus-visible, .save-files input:focus-visible {
+  outline-color: var(--gold);
+  outline-offset: -3px;
+}
+.menu-tools > button:hover { transform: translateY(-1px); }
+.menu-tools button:enabled:active { transform: translateY(1px); }
+.import-notice {
+  position: absolute;
+  z-index: 2;
+  top: max(105px, 14dvh);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: #24302a;
+  color: white;
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.kit-dialog.anywhere { width: min(460px, 94vw); max-height: 92dvh; }
+.anywhere[open] { display: flex; flex-direction: column; }
+.anywhere > :not(.downloads, .save-files) { flex-shrink: 0; }
+.downloads, .save-files { overflow-y: auto; overscroll-behavior: contain; }
+.anywhere-switch {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+  border-bottom: 1px solid #ffffff30;
+}
+.anywhere-switch button, .downloads button, .install-kito, .kit-download {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+}
+.anywhere-switch button { border-bottom: 2px solid transparent; color: #d1d8cf; }
+.anywhere-switch button[aria-pressed="true"] { color: var(--gold); border-color: currentColor; }
+.anywhere-switch button:hover { color: white; }
+.anywhere p { font-size: 14px; line-height: 1.5; }
+.kit-dialog p[role="alert"] { color: #ffccaf; }
+.downloads { list-style: none; margin: 14px 0 0; padding: 0; }
+.downloads li, .save-entry {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #ffffff24;
+}
+.downloads button:first-child { flex: 1; padding: 10px 5px; }
+.downloads button + button { width: 44px; justify-content: center; }
+.downloads img { width: clamp(48px, 13vw, 66px); height: auto; border-radius: 2px; }
+.downloads span { flex: 1; }
+.downloads svg, .install-kito svg { flex: none; }
+.downloads small, .save-entry small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #c8d2c6;
+}
+.downloads small:has(svg), .save-entry span small { color: var(--gold); }
+.downloads button:enabled:hover, .install-kito:hover, .kit-download:enabled:hover { background: #fff1; }
+.install-kito, .kit-download {
+  width: 100%;
+  color: var(--gold);
+  padding: 0 5px;
+  border-top: 1px solid #ffffff30;
+}
+.install-kito { padding-top: 8px; }
+.install-kito svg:last-child, .kit-download small { margin-left: auto; }
+.install-kito[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
+.kit-download { border-bottom: 1px solid #ffffff30; }
+.save-files { padding: 4px; margin: 0 -4px; }
+.save-files .room-button { width: 100%; margin-top: 12px; }
+.save-entry { padding: 10px 0; gap: 10px; justify-content: space-between; font-size: 14px; }
+.save-entry span { overflow-wrap: anywhere; }
+.save-entry > small { flex: none; margin-top: 0; }
+.save-files p + .save-entry { margin-top: 12px; }
+.save-files label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.save-files input { accent-color: var(--gold); flex: none; width: 19px; height: 19px; }
+.save-files input:focus-visible { outline-offset: 2px; }
+.offline-build {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  color: #fffaf0;
+  background: #29312b;
+  text-align: center;
+  padding: 20px;
+}
+.offline-build h1 { margin: 0; font-size: 22px; }
+.offline-build p { max-width: 36ch; line-height: 1.5; }
+@media (max-width: 670px), (max-height: 510px) {
+  .menu-tools .replay-opening span { display: none; }
+  .menu-tools .replay-opening { padding: 0; }
+  .menu-tools .anywhere-trigger { padding: 0 10px; font-size: 12px; gap: 5px; }
+}
+@media (max-width: 355px) {
+  .main-menu .game-logo { width: 92px; }
+  .menu-tools { gap: 4px; }
+  .downloads img { display: none; }
+}
+@media (max-height: 500px) {
+  .anywhere[open] { display: block; }
+  .downloads, .save-files { overflow-y: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-tools button { transition: none; }
+}

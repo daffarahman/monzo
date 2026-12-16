@@ -3,6 +3,8 @@ import { ArrowRight, Box, Check, ChevronLeft, ChevronRight, Info, LampDesk, Pack
   Pencil, Plus, RotateCcw, RotateCw, Wrench, X } from 'lucide-react';
 import BackButton from '../ui/BackButton.jsx';
 import KitBox from '../menu/KitBox.jsx';
+import { KitDownload } from '../offline/PlayAnywhere.jsx';
+import { useOffline } from '../offline/OfflineProvider.jsx';
 import { collectionsPath, displayArea, moveBuild, NAME_LIMIT, roomUrl, shelfPage, shelves } from '../collection.js';
 import './room.css';
 
@@ -36,6 +38,7 @@ function KitInfo({ model, collection, onNavigate, onAdd }) {
         <a href={credit.url}>Model by {credit.author}</a>
         <a href={credit.licenseUrl}>{credit.license}</a>
       </div>}
+      <KitDownload model={model} />
       <h3>My builds</h3>
       {copies.map((entry) => {
         const area = displayArea(entry);
@@ -93,7 +96,8 @@ function DisplaySettings({ item, display, onUpdate, onClose }) {
 }
 
 function ModelView({ item, boxed, angle = boxed ? 0 : item.angle }) {
-  if (boxed) return <KitBox model={item.model} angle={angle + 13} />;
+  const { online, saved } = useOffline();
+  if (boxed || (!online && !saved.has(item.model.geometry))) return <KitBox model={item.model} angle={angle + 13} />;
   return <Suspense fallback={<span className="room-loading">Loading model…</span>}>
     <DisplayModel item={item} angle={angle} />
   </Suspense>;

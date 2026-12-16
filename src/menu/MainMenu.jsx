@@ -4,6 +4,7 @@ import logo from '../assets/logo.svg';
 import IconButton from '../ui/IconButton.jsx';
 import KitBox from './KitBox.jsx';
 import { readProgress } from '../workbench/kit.js';
+import PlayAnywhere from '../offline/PlayAnywhere.jsx';
 
 const initialAngle = 19;
 const wrapAngle = (degrees) => ((degrees % 360) + 360) % 360;
@@ -52,9 +53,10 @@ function Turntable({ model, table }) {
   );
 }
 
-export default function MainMenu({ item, onCollections, onBuild }) {
+export default function MainMenu({ item, onCollections, onBuild, imported, ...playAnywhere }) {
   const { model, kit, name, number } = item;
   const table = useRef(null);
+  const actions = useRef(null);
   const { started, completed } = readProgress(model, kit);
   const label = completed ? 'View Model' : started ? 'Continue Building' : 'Open Box';
   function openBox() {
@@ -67,17 +69,27 @@ export default function MainMenu({ item, onCollections, onBuild }) {
   }
   return (
     <main className="main-menu" aria-label="Main menu">
-      <img className="game-logo" src={logo} alt="Kito" width={1012} height={366} draggable={false} />
-      {started && <button type="button" className="replay-opening" onClick={openBox}>
-        <RotateCcw size={16} /> Replay opening
-      </button>}
       <section className="model-showcase" aria-label={model.name}>
         <div className="wrap menu-layout">
+          <header className="menu-header">
+            <a className="menu-skip" href="#kit-actions" onClick={(event) => {
+              event.preventDefault();
+              actions.current.querySelector('button').focus();
+            }}>Skip to kit actions</a>
+            <h1><img className="game-logo" src={logo} alt="Kito — 3D model kits" width={1012} height={366} draggable={false} /></h1>
+            <div className="menu-tools">
+              {started && <button type="button" className="replay-opening" aria-label="Replay opening" title="Replay opening" onClick={openBox}>
+                <RotateCcw size={16} /> <span>Replay opening</span>
+              </button>}
+              <PlayAnywhere {...playAnywhere} />
+            </div>
+          </header>
+          {imported && <div className="import-notice" role="status">Collection imported</div>}
           <div className="menu-display">
             <Turntable key={item.id} model={model} table={table} />
             {(name || number > 1) && <span className="menu-copy">{name || model.name} · #{number}</span>}
           </div>
-          <nav className="menu-actions" aria-label="Main menu">
+          <nav className="menu-actions" id="kit-actions" ref={actions} aria-label="Kit actions">
             <IconButton icon={LibraryBig} label="My Collections" showLabel onClick={onCollections} />
             <IconButton icon={completed ? Box : started ? Wrench : PackageOpen} label={label} showLabel
               onClick={started ? () => onBuild() : openBox} />

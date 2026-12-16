@@ -9,6 +9,7 @@ import { createHistory, editHistory } from '../src/workbench/history.js';
 import { listenForTaps } from '../src/workbench/taps.js';
 import { buildUrl, displayArea, moveBuild, newCopy, readCollection, readSelection,
   readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder, shelfPage, shelves } from '../src/collection.js';
+import { createSave, importSave, parseSave, previewSave } from '../src/saves.js';
 
 // Load the real catalog, including its image and geometry URL imports.
 const vite = await createServer({ server: { middlewareMode: true, watch: null },
@@ -139,6 +140,7 @@ function mockStorage(t) {
     key: (index) => Array.from(items.keys())[index],
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => items.set(key, value),
+    removeItem: (key) => items.delete(key),
   } });
   t.after(() => {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
@@ -399,4 +401,108 @@ test('shelf order survives reloads and new completions without changing the kits
   assert.equal(reload()[0].number, 2);
   finish(car);
   assert.deepEqual(reload().map((entry) => entry.id), [car.id, second.id, aircraft.id]);
+});
+
+function portableSave(selectedId = skyline.slug) {
+  const file = createSave({ collection: readCollection(models), selectedId, order: readShelfOrder(),
+    savedColors: ['#012345'], savedPaints: readSavedPaints() });
+  return parseSave(JSON.stringify(file), models);
+}
+
+test('portable collections restore copies, display order, finishes, stickers, palettes and manual positions', (t) => {
+  const storage = mockStorage(t);
+  const copy = newCopy(skyline, readCollection(models));
+  const paint = { color: '#012345', opacity: 0.6, ...coating('chrome', 61) };
+  const decal = { id: 'number', partId: 'bonnet', shape: 'text', text: '42',
+    color: '#ff0000', center: [0, 0, 0], orientation: [0, 0, 0, 1], scale: 1 };
+  saveKit(skyline, { ...EMPTY_KIT, fitted: skyline.partIds });
+  saveCopy({ ...copy, name: 'Blue', angle: 140 });
+  saveKit(copy.model, paintPart({ ...EMPTY_KIT, fitted: skyline.partIds, decals: [decal] }, skyline, 'bonnet', paint));
+  savePlace(copy.model, { spread: 12, tray: 'F', scroll: { F: 0.2 }, mode: 'paint',
+    view: { direction: [1, 0, 0], zoom: 0.8, target: [1.5, -0.2, 0] } });
+  saveShelfOrder([copy.id, skyline.slug]);
+  savePaints([paint]);
+  const file = portableSave(copy.id);
+  assert.equal(file.builds.length, 2);
+  assert.doesNotMatch(JSON.stringify(file), /\.glb|storageKey|credit|geometry/);
+  storage.clear();
+  saveKit(models[0], { ...EMPTY_KIT, fitted: models[0].partIds });
+  const preview = previewSave(file, models);
+  assert.equal(preview.conflicts.length, 0);
+  assert.equal(importSave(preview, models), copy.id);
+  const restored = readSelection(readCollection(models));
+  assert.equal(restored.name, 'Blue');
+  assert.equal(restored.angle, 140);
+  assert.deepEqual(restored.kit.decals, [decal]);
+  assert.deepEqual(partPaint('bonnet', skyline.parts.bonnet, restored.kit), paint);
+  assert.deepEqual(readPlace(restored.model, trays), file.builds[1].place);
+  assert.deepEqual(readShelfOrder(), file.order);
+  assert.deepEqual(readSavedPaints(), [paint]);
+  assert.deepEqual(readKit(models[0]).fitted, models[0].partIds);
+  assert.equal(previewSave(file, models).changes.length, 0);
+});
+
+test('import keeps both versions by default and replaces only when requested', (t) => {
+  mockStorage(t);
+  saveKit(skyline, { ...EMPTY_KIT, fitted: ['underbody'] });
+  savePlace(skyline, { spread: 3 });
+  const file = portableSave();
+  saveKit(skyline, { ...EMPTY_KIT, fitted: skyline.partIds });
+  savePlace(skyline, { spread: 40 });
+  const preview = previewSave(file, models);
+  assert.equal(preview.conflicts.length, 1);
+  const selected = importSave(preview, models);
+  assert.notEqual(selected, skyline.slug);
+  const [original, imported] = readCollection([skyline]);
+  assert.equal(imported.id, selected);
+  assert.equal(readPlace(imported.model, trays).spread, 3);
+  assert.equal(readPlace(original.model, trays).spread, 40);
+  assert.deepEqual(original.kit.fitted, skyline.partIds);
+  assert.throws(() => importSave(preview, models, false), /changed/);
+  assert.equal(importSave(previewSave(file, models), models, false), skyline.slug);
+  assert.equal(readCollection([skyline]).length, 2);
+  assert.deepEqual(readKit(skyline), imported.kit);
+});
+
+test('malformed files, invalid IDs, incompatible parts, invalid views and injected keys are rejected before writing', (t) => {
+  const storage = mockStorage(t);
+  saveKit(skyline, { ...EMPTY_KIT, fitted: ['underbody'] });
+  const file = portableSave();
+  const before = new Map(storage);
+  assert.throws(() => parseSave('not JSON', models));
+  for (const change of [
+    (f) => f.version++,
+    (f) => f.builds.push(f.builds[0]),
+    (f) => f.builds[0].slug = 'missing',
+    (f) => f.builds[0].id = 'kito:saved-paints',
+    (f) => f.builds[0].kit.fitted = ['cap-fl'],
+    (f) => f.builds[0].kit.paint.underbody = ['#ffffff'],
+    (f) => f.builds[0].kit.decals.push({}),
+    (f) => f.builds[0].place.mode = 'photo',
+    (f) => f.builds[0].place.spread = -1,
+    (f) => f.selectedId = 'unrelated',
+    (f) => f.order.push('__proto__'),
+    (f) => f.colors.push('red'),
+  ]) {
+    const invalid = structuredClone(file);
+    change(invalid);
+    assert.throws(() => parseSave(JSON.stringify(invalid), models));
+  }
+  assert.deepEqual(storage, before);
+});
+
+test('a quota error mid-import rolls back updated and newly created keys', (t) => {
+  const storage = mockStorage(t);
+  saveKit(skyline, { ...EMPTY_KIT, fitted: skyline.partIds });
+  const file = portableSave();
+  saveKit(skyline, { ...EMPTY_KIT, fitted: ['underbody'] });
+  storage.set('unrelated', 'preserve');
+  const before = new Map(storage);
+  const write = localStorage.setItem;
+  localStorage.setItem = (key, value) => {
+    if (key.endsWith(':place')) throw new Error('Full');
+    write(key, value);
+  };
+  assert.throws(() => importSave(previewSave(file, models), models, false), /storage/);
+  assert.deepEqual(storage, before);
 });

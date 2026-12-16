@@ -1,14 +1,19 @@
 import { EMPTY_KIT, readKit, readProgress } from './workbench/kit.js';
 
 const prefix = 'kito:copy:';
-const selectionKey = 'monzo:current-model';
-const copyKey = 'kito:current-copy';
-const orderKey = 'kito:display-order';
+export const selectionKey = 'monzo:current-model';
+export const copyKey = 'kito:current-copy';
+export const orderKey = 'kito:display-order';
+export const labelKey = (id) => prefix + id;
 export const NAME_LIMIT = 36;
+
+export function validCopyId(slug, id) {
+  return id === slug || (id.startsWith(slug + '.') && /^[\d-]+$/.test(id.slice(slug.length + 1)));
+}
 
 // The original copy keeps its old save, including any pending part migrations.
 // Every additional copy has its own kit and :place keys, even before its first fit.
-function copyModel(model, id) {
+export function copyModel(model, id) {
   if (id === model.slug) return model;
   return { ...model, storageKey: 'kito:kit:' + id, previousStorageKey: undefined };
 }
@@ -24,7 +29,7 @@ export function newCopy(model, collection) {
 
 export function saveCopy({ id, model, created, name, angle }) {
   try {
-    localStorage.setItem(prefix + id, JSON.stringify({ slug: model.slug, created, name, angle }));
+    localStorage.setItem(labelKey(id), JSON.stringify({ slug: model.slug, created, name, angle }));
     return true;
   } catch {
     return false;
@@ -41,7 +46,7 @@ function readLabels() {
       try {
         const data = JSON.parse(localStorage.getItem(key));
         if (typeof data?.slug !== 'string' || !Number.isSafeInteger(data.created)) continue;
-        if (id !== data.slug && !(id.startsWith(data.slug + '.') && /^[\d-]+$/.test(id.slice(data.slug.length + 1)))) continue;
+        if (!validCopyId(data.slug, id)) continue;
         labels.set(id, { id, slug: data.slug, created: data.created,
           name: typeof data.name === 'string' ? data.name.trim().slice(0, NAME_LIMIT) : '',
           angle: Number.isFinite(data.angle) ? data.angle % 360 : 0 });

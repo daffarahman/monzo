@@ -8,6 +8,7 @@ import { models } from '../models/index.js';
 import MainMenu from './menu/MainMenu.jsx';
 import BoxOpening from './menu/BoxOpening.jsx';
 import HobbyRoom from './room/HobbyRoom.jsx';
+import OfflineProvider, { useOffline } from './offline/OfflineProvider.jsx';
 import { buildUrl, collectionsPath, newCopy, readCollection, readSelection, readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder } from './collection.js';
 import { SAVED_COLORS_KEY, SAVED_PAINTS_KEY, readProgress, readSavedColors, readSavedPaints, saveKit, savePaints, saveSavedColors } from './workbench/kit.js';
 import { samePaint } from './workbench/finishes.js';
@@ -19,9 +20,20 @@ const collectionRoute = /^\/(?:hobby-room|my-collections(?:\/([^/]+))?)\/?$/;
 
 function BuildSession({ item, origin, ...props }) {
   const { model, kit } = item;
+  const { online, saved, status, catalog } = useOffline();
+  // A loaded workbench stays usable when the player loses the connection.
+  const [admitted, setAdmitted] = useState(online || saved.has(model.geometry));
+  useEffect(() => {
+    if (online || saved.has(model.geometry)) setAdmitted(true);
+  }, [online, saved, model.geometry]);
   // Check once per visit. Removing the last part must leave Undo accessible.
   const [opening, setOpening] = useState(() => !!origin || !kit.fitted.length);
   const finishOpening = useCallback(() => setOpening(false), []);
+  if (!admitted) return <main className="offline-build">
+    <h1>{model.name}</h1>
+    <p role="status">{catalog ? 'Connect to open this kit. For offline play, download it from Play anywhere on the main menu.' : status}</p>
+    <button type="button" className="room-button" onClick={props.onBack}>Back</button>
+  </main>;
   return <>
     <Suspense fallback={<main aria-busy="true" aria-label={model.name} />}>
       <Workbench item={item} opening={opening} {...props} />
@@ -36,6 +48,7 @@ function App() {
   const [order, setOrder] = useState(readShelfOrder);
   const [selectedId, setSelectedId] = useState(() => readSelection(collection).id);
   const [sessionOnly, setSessionOnly] = useState(false);
+  const [imported, setImported] = useState(false);
   const [viewModel, setViewModel] = useState(false);
   const [savedColors, setSavedColors] = useState(() => readSavedColors(models));
   const [savedPaints, setSavedPaints] = useState(readSavedPaints);
@@ -106,7 +119,7 @@ function App() {
   }, [building, copy, item.id]);
 
   useEffect(() => {
-    document.title = focused ? focused.model.name : room ? 'My Collections' : model.name;
+    document.title = focused ? focused.model.name : room ? 'My Collections' : building ? model.name : 'Kito — 3D Model Kits';
   }, [focused, path, model.name]);
 
   function navigate(to, replace = false) {
@@ -172,6 +185,21 @@ function App() {
     savePaints(next);
   }
 
+  function afterImport(id) {
+    setCollection(readCollection(models));
+    setOrder(readShelfOrder());
+    setSavedColors(readSavedColors(models));
+    setSavedPaints(readSavedPaints());
+    setSelectedId(id);
+    setImported(true);
+  }
+
+  useEffect(() => {
+    if (!imported) return;
+    const timer = setTimeout(() => setImported(false), 3500);
+    return () => clearTimeout(timer);
+  }, [imported]);
+
   let screen;
   if (building && requested) {
     screen = <BuildSession key={item.id} item={item} origin={origin} viewModel={viewModel} onSaveBuild={saveBuild}
@@ -184,6 +212,10 @@ function App() {
       onBack={backTo} />;
   } else {
     screen = <MainMenu item={selected} onCollections={() => navigate(collectionsPath)}
+      game={{ collection, selectedId: selected.id, order, savedColors, savedPaints, sessionOnly }}
+      onImport={afterImport} imported={imported}
+      onView={(base) => navigate(roomUrl(base.slug === selected.model.slug ? selected :
+        collection.find((entry) => entry.id === base.slug), { focus: true }))}
       onBuild={(origin) => openBuild(selected, origin)} />;
   }
   return <>{screen}{sessionOnly && <div className="save-warning" role="alert">
@@ -191,4 +223,4 @@ function App() {
   </div>}</>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<OfflineProvider><App /></OfflineProvider>);

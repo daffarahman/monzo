@@ -31,7 +31,7 @@ export function detachParts(kit, ids) {
   return { ...kit, fitted: kit.fitted.filter((id) => !removed.has(id)) };
 }
 
-const storageKey = (model) => model.storageKey ?? 'model-kit:' + model.slug + ':v1';
+export const storageKey = (model) => model.storageKey ?? 'model-kit:' + model.slug + ':v1';
 const hexColor = /^#[0-9a-f]{6}$/i;
 export const EMPTY_KIT = { fitted: [], paint: {}, opacity: {}, decals: [] };
 
@@ -44,7 +44,10 @@ function readStored(key) {
 }
 
 export function readSavedPaints() {
-  const paints = readStored(SAVED_PAINTS_KEY);
+  return normalizePaints(readStored(SAVED_PAINTS_KEY));
+}
+
+export function normalizePaints(paints) {
   if (!Array.isArray(paints)) return [];
   return paints.filter((p) => validCoating(p) && typeof p.color === 'string' && hexColor.test(p.color)
     && Number.isFinite(p.opacity) && p.opacity >= 0 && p.opacity <= 1)
@@ -68,7 +71,7 @@ export function readProgress(model, kit = readKit(model)) {
   return { started: count > 0, completed: count === model.partIds.length };
 }
 
-function mergeColors(...palettes) {
+export function mergeColors(...palettes) {
   const customColors = palettes.filter(Array.isArray).flat()
     .filter((color) => typeof color === 'string' && hexColor.test(color))
     .map((color) => color.toLowerCase());
@@ -99,7 +102,10 @@ function isVector(value, length) {
 
 // Keep frequent view changes separate from the potentially much larger model save.
 export function readPlace(model, trays) {
-  const saved = readStored(storageKey(model) + ':place');
+  return normalizePlace(model, trays, readStored(storageKey(model) + ':place'));
+}
+
+export function normalizePlace(model, trays, saved) {
   const { mode, spread, tray, scroll, view } = saved ?? {};
   const validView = isVector(view?.target, 3) && view.target.every((n) => Math.abs(n) < 100)
     && isVector(view.direction, 3) && Math.abs(Math.hypot(...view.direction) - 1) < 0.001
@@ -112,7 +118,7 @@ export function readPlace(model, trays) {
       const value = scroll?.[letter];
       return [letter, Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0];
     })),
-    view: validView ? view : null,
+    view: validView ? { target: view.target, direction: view.direction, zoom: view.zoom } : null,
   };
 }
 
@@ -135,8 +141,10 @@ function readDecals(decals, partIds) {
       || Math.abs(Math.hypot(...decal.orientation) - 1) > 0.001) return false;
     ids.add(decal.id);
     return true;
-  }).map((decal) => ({ ...decal, color: decal.color.toLowerCase(), scale: clampScale(decal.scale),
-    ...(decal.shape === 'text' && { text: readStickerText(decal.text) }) }));
+  }).map(({ id, partId, shape, color, center, orientation, scale, text }) => ({
+    id, partId, shape, color: color.toLowerCase(), center, orientation, scale: clampScale(scale),
+    ...(shape === 'text' && { text: readStickerText(text) }),
+  }));
 }
 
 export function readKit(model) {
@@ -155,27 +163,32 @@ export function readKit(model) {
         };
       }
     }
-    if (!Array.isArray(saved?.fitted)) return EMPTY_KIT;
-    const fitted = [];
-    for (const id of model.partIds) {
-      if (saved.fitted.includes(id) && missingParts(model, id, fitted).length === 0) fitted.push(id);
-    }
-    // Finishes and sticker anchors belong to their pieces, even in the tray.
-    const paint = Object.fromEntries(model.partIds.filter((id) => hexColor.test(saved.paint?.[id])).map((id) => [id, saved.paint[id]]));
-    const opacity = Object.fromEntries(model.partIds.map((id) => [id, saved.opacity?.[id]])
-      .filter(([, value]) => Number.isFinite(value) && value >= 0 && value <= 1));
-    const kit = { fitted, paint, opacity, decals: readDecals(saved.decals, model.partIds) };
-    const finishes = Object.keys(paint).filter((id) => validCoating(saved.finishes?.[id]));
-    if (finishes.length) kit.finishes = Object.fromEntries(finishes.map((id) => {
-      const { finish, gloss } = saved.finishes[id];
-      return [id, coating(finish, gloss)];
-    }));
-    const previousDecals = readDecals(saved.previousDecals, fitted.map((id) => model.parts[id].previousPart));
-    if (previousDecals.length) kit.previousDecals = previousDecals;
-    return kit;
+    return normalizeKit(model, saved);
   } catch {
     return EMPTY_KIT;
   }
+}
+
+export function normalizeKit(model, saved) {
+  if (!Array.isArray(saved?.fitted)) return EMPTY_KIT;
+  const fitted = [];
+  for (const id of model.partIds) {
+    if (saved.fitted.includes(id) && missingParts(model, id, fitted).length === 0) fitted.push(id);
+  }
+  // Finishes and sticker anchors belong to their pieces, even in the tray.
+  const paint = Object.fromEntries(model.partIds.filter((id) => typeof saved.paint?.[id] === 'string'
+    && hexColor.test(saved.paint[id])).map((id) => [id, saved.paint[id]]));
+  const opacity = Object.fromEntries(model.partIds.map((id) => [id, saved.opacity?.[id]])
+    .filter(([, value]) => Number.isFinite(value) && value >= 0 && value <= 1));
+  const kit = { fitted, paint, opacity, decals: readDecals(saved.decals, model.partIds) };
+  const finishes = Object.keys(paint).filter((id) => validCoating(saved.finishes?.[id]));
+  if (finishes.length) kit.finishes = Object.fromEntries(finishes.map((id) => {
+    const { finish, gloss } = saved.finishes[id];
+    return [id, coating(finish, gloss)];
+  }));
+  const previousDecals = readDecals(saved.previousDecals, fitted.map((id) => model.parts[id].previousPart).filter(Boolean));
+  if (previousDecals.length) kit.previousDecals = previousDecals;
+  return kit;
 }
 
 export function saveKit(model, kit) {

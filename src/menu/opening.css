@@ -1,4 +1,4 @@
-.replay-opening, .opening-controls button {
+.menu-tools > button, .opening-controls button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -15,15 +15,17 @@
   font-weight: 600;
   cursor: pointer;
 }
-.replay-opening, .opening-controls {
+.opening-controls {
   position: absolute;
   z-index: 2;
   top: max(clamp(14px, 3.5dvh, 32px), env(safe-area-inset-top));
-  right: max(clamp(14px, 3.5vw, 36px), env(safe-area-inset-right));
+  left: max(16px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.opening-controls { display: flex; align-items: center; gap: 8px; right: auto; left: max(16px, env(safe-area-inset-left)); }
 .opening-controls button[aria-label] { padding: 0; }
-.replay-opening:hover, .opening-controls button:hover { background: #455447; }
+.menu-tools > button:hover, .opening-controls button:hover { background: #455447; }
 .unbox {
   --box-width: min(67vw, 102dvh, 860px);
   --ease: cubic-bezier(.25,.66,.28,1);
