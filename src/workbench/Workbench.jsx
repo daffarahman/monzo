@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Camera, ChevronDown, Paintbrush, Scan, Sticker, Vibrate, Wrench } from 'lucide-react';
+import { Camera, ChevronDown, LampDesk, LibraryBig, Paintbrush, Scan, Sticker, Vibrate, Wrench } from 'lucide-react';
 import Workbench3D from './Workbench3D.jsx';
 import ManualBook, { ManualCover } from './ManualBook.jsx';
 import PartsTray from './PartsTray.jsx';
@@ -13,7 +13,7 @@ import { coating, paintPart, partPaint } from './finishes.js';
 import DecalTools from './DecalTools.jsx';
 import DecalControls from './DecalControls.jsx';
 import IconButton from '../ui/IconButton.jsx';
-import { EMPTY_KIT, PRIMER, WHITE, detachParts, missingParts, nextPart, readKit, removalGroup, saveKit } from './kit.js';
+import { EMPTY_KIT, PRIMER, WHITE, detachParts, missingParts, nextPart, removalGroup } from './kit.js';
 import { readStickerText } from './decals.js';
 import { restoreDecals } from './restoreDecals.js';
 import BackButton from '../ui/BackButton.jsx';
@@ -49,11 +49,12 @@ function ModeMenu({ menuRef, onMode }) {
   );
 }
 
-function Progress({ model, count, status }) {
+function Progress({ item, count, status }) {
+  const { model, name, number } = item;
   const percentage = Math.round(count * 100 / model.partIds.length);
   return (
     <header className="build-head">
-      <h1>{model.name}</h1>
+      <h1>{name || model.name}{number > 1 && ' · #' + number}</h1>
       <div className="progress">
         <progress aria-label="Parts fitted" aria-valuetext={`${percentage}%`} value={count} max={model.partIds.length} />
         <span aria-hidden="true">{percentage}%</span>
@@ -84,8 +85,9 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
   );
 }
 
-export default function Workbench({ model, savedColors, onSaveColor, savedPaints, onSavePaint, onBack, viewModel, opening }) {
-  const [history, dispatch] = useReducer(editHistory, model, (model) => createHistory(readKit(model)));
+export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, onSaveColor, savedPaints, onSavePaint, onBack, viewModel, opening }) {
+  const { model } = item;
+  const [history, dispatch] = useReducer(editHistory, item.kit, createHistory);
   const { kit } = history;
   function setKit(update, group) {
     dispatch({ type: 'edit', update, group, time: performance.now() });
@@ -123,7 +125,7 @@ export default function Workbench({ model, savedColors, onSaveColor, savedPaints
   const snapAudio = useRef(null);
   const reduced = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches).current;
 
-  useEffect(() => { saveKit(model, kit); }, [model, kit]);
+  useEffect(() => { onSaveBuild(item.id, model, kit); }, [item.id, model, kit, onSaveBuild]);
   useLayoutEffect(() => {
     if (opening) return;
     const focus = mode === 'menu'
@@ -151,6 +153,7 @@ export default function Workbench({ model, savedColors, onSaveColor, savedPaints
   const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
   const canDisassemble = mode === 'menu' && (kit.fitted.length > 0 || kit.decals.length > 0 || Object.keys(kit.paint).length > 0);
   const ready = assets !== null;
+  const complete = kit.fitted.length === model.partIds.length;
 
   function selectPart(id) {
     setSelected(id);
@@ -442,7 +445,7 @@ export default function Workbench({ model, savedColors, onSaveColor, savedPaints
               onClick={capturing ? undefined : takePhoto} />
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
-        ) : <Progress model={model} count={kit.fitted.length} status={!opening && modelStatus} />}
+        ) : <Progress item={item} count={kit.fitted.length} status={!opening && modelStatus} />}
         {building && !error && (ready
           ? <ManualBook model={model} codes={codes} assets={assets} spread={spread}
             onSpreadChange={setSpread} reduced={reduced} />
@@ -452,10 +455,14 @@ export default function Workbench({ model, savedColors, onSaveColor, savedPaints
           onRemove={() => removal.length > 1 ? setDialog('remove') : removeSelected()} onClose={() => selectPart(null)} />}
         {decalsActive && selectedDecal && <DecalControls key={selectedDecal.id} ref={decalControls}
           decal={selectedDecal} interaction={interaction} onUpdate={updateDecal} onRemove={removeDecal} />}
-        {(keyboardTarget || mode === 'menu') && <div className="stage-actions">
+        {(keyboardTarget || mode === 'menu' || (building && complete && !selected)) && <div className="stage-actions">
+          {building && complete && <button className="display-build" type="button" onClick={onDisplay}>
+            <LampDesk aria-hidden="true" size={18} /> View on shelf
+          </button>}
           {keyboardTarget && <button className="keyboard-fit" type="button" onClick={() => fit(keyboardTarget)}>
             Fit {model.parts[keyboardTarget].name.toLowerCase()}
           </button>}
+          {mode === 'menu' && <IconButton icon={LibraryBig} label="My Collections" showLabel onClick={onDisplay} />}
           {mode === 'menu' && <IconButton icon={Scan} label="Reset View" showLabel
             onClick={() => interaction.current?.reset()} />}
           {mode === 'menu' && navigator.vibrate && <IconButton icon={Vibrate} label="Vibration" showLabel

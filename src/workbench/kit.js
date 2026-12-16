@@ -63,8 +63,8 @@ export function savePaints(paints) {
   }
 }
 
-export function readProgress(model) {
-  const count = readKit(model).fitted.length;
+export function readProgress(model, kit = readKit(model)) {
+  const count = kit.fitted.length;
   return { started: count > 0, completed: count === model.partIds.length };
 }
 
@@ -185,7 +185,8 @@ export function saveKit(model, kit) {
     const legacyColors = Array.isArray(readStored(SAVED_COLORS_KEY)) ? null : readStored(key)?.savedColors;
     const saved = Array.isArray(legacyColors) ? { ...kit, savedColors: legacyColors } : kit;
     localStorage.setItem(key, JSON.stringify(saved));
+    return true;
   } catch {
-    // The workbench works for the current session when storage is disabled.
+    return false;
   }
 }

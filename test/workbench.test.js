@@ -7,6 +7,8 @@ import { detachParts, EMPTY_KIT, readKit, readPlace, readProgress, readSavedPain
 import { coating, FINISHES, paintPart, partPaint, validCoating } from '../src/workbench/finishes.js';
 import { createHistory, editHistory } from '../src/workbench/history.js';
 import { listenForTaps } from '../src/workbench/taps.js';
+import { buildUrl, displayArea, moveBuild, newCopy, readCollection, readSelection,
+  readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder, shelfPage, shelves } from '../src/collection.js';
 
 // Load the real catalog, including its image and geometry URL imports.
 const vite = await createServer({ server: { middlewareMode: true, watch: null },
@@ -133,6 +135,8 @@ function mockStorage(t) {
   const items = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    get length() { return items.size; },
+    key: (index) => Array.from(items.keys())[index],
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => items.set(key, value),
   } });
@@ -266,4 +270,133 @@ test('unboxing repeats at zero fitted parts even with a previous opening, paint 
   assert.deepEqual(readProgress(skyline), { started: true, completed: true });
   saveKit(skyline, EMPTY_KIT);
   assert.deepEqual(readProgress(skyline), empty);
+});
+
+test('all existing kits share the same display shelf when completed, without creating copies', (t) => {
+  mockStorage(t);
+  const initial = readCollection(models);
+  assert.equal(initial.length, models.length);
+  assert.ok(initial.every((item) => displayArea(item) === 'shelf'));
+  for (const model of models) {
+    const item = initial.find((entry) => entry.id === model.slug);
+    assert.equal(item.model, model);
+    assert.equal(buildUrl(item), '/build?model=' + model.slug);
+    saveKit(model, { ...EMPTY_KIT, fitted: model.partIds.slice(0, -1) });
+    assert.equal(displayArea(readCollection([model])[0]), 'bench');
+    saveKit(model, { ...EMPTY_KIT, fitted: model.partIds });
+  }
+  const completed = readCollection(models);
+  assert.equal(completed.length, models.length);
+  assert.ok(completed.every((item) => displayArea(item) === 'display'));
+});
+
+test('the box shelf keeps every copy as builds move to the bench and display', (t) => {
+  mockStorage(t);
+  const collection = readCollection([skyline]);
+  const original = collection[0];
+  const started = newCopy(skyline, collection);
+  collection.push(started);
+  collection.push(newCopy(skyline, collection));
+  original.kit = { ...EMPTY_KIT, fitted: skyline.partIds };
+  started.kit = { ...EMPTY_KIT, fitted: skyline.partIds.slice(0, 1) };
+  const groups = shelves(collection, []);
+  assert.deepEqual(groups.shelf.map((item) => item.number), [1, 2, 3]);
+  assert.deepEqual(groups.bench, [started]);
+  assert.deepEqual(groups.display, [original]);
+  assert.equal(roomUrl(started), '/my-collections?area=bench&show=' + started.id);
+  assert.equal(roomUrl(started, { area: 'shelf', focus: true }), '/my-collections?area=shelf&item=' + started.id);
+});
+
+test('shelf pages loop in both directions and keep the current kit visible after resizing', (t) => {
+  mockStorage(t);
+  const items = readCollection(models);
+  const first = shelfPage(items, items[0].id, 3);
+  assert.deepEqual(first.visible, items.slice(0, 3));
+  assert.equal(first.adjacent(1), items[3]);
+  const last = shelfPage(items, items.at(-1).id, 3);
+  assert.equal(first.adjacent(-1), last.visible[0]);
+  assert.equal(last.adjacent(1), items[0]);
+  for (const size of [1, 2, 3]) {
+    const page = shelfPage(items, items[4].id, size);
+    assert.ok(page.visible.includes(items[4]));
+    assert.equal(page.pages, Math.ceil(items.length / size));
+  }
+  assert.equal(shelfPage(items, items[0].id, 1).adjacent(-1), items.at(-1));
+  assert.equal(shelfPage(items, 'missing', 1).visible[0], items[0]);
+  assert.equal(shelfPage([], 'missing', 1).adjacent(1), undefined);
+  assert.equal(shelfPage(items.slice(0, 1), items[0].id, 1).adjacent(-1), undefined);
+});
+
+test('three Skylines keep independent finishes, decals, display angles, names and manual positions', (t) => {
+  mockStorage(t);
+  const copies = readCollection([skyline]);
+  copies.push(newCopy(skyline, copies));
+  copies.push(newCopy(copies[1].model, copies));
+  const colors = ['#1455dd', '#ae2410', '#c9aa34'];
+  for (const [i, copy] of copies.entries()) {
+    const color = colors[i];
+    const paint = { color, opacity: 0.6 + i / 10, ...coating('metallic', 55 + i) };
+    const decal = { id: 'number', partId: 'bonnet', shape: 'text', text: String(i + 1),
+      color, center: [0, 0, 0], orientation: [0, 0, 0, 1], scale: 1 };
+    copy.kit = paintPart({ ...EMPTY_KIT, fitted: skyline.partIds, decals: [decal] }, copy.model, 'bonnet', paint);
+    copy.angle = 20 * i;
+    copy.name = 'Skyline ' + copy.number;
+    assert.equal(saveCopy(copy), true);
+    assert.equal(saveKit(copy.model, copy.kit), true);
+    savePlace(copy.model, { spread: 3 + i });
+  }
+  rememberSelection(copies[1]);
+  const restored = readCollection([skyline]);
+  assert.equal(readSelection(restored).id, copies[1].id);
+  assert.equal(new Set(restored.map(buildUrl)).size, 3);
+  assert.equal(restored.length, 3);
+  for (const [i, copy] of restored.entries()) {
+    assert.deepEqual(copy, copies[i]);
+    assert.equal(readPlace(copy.model, trays).spread, 3 + i);
+  }
+  saveKit(restored[1].model, EMPTY_KIT);
+  const after = readCollection([skyline]);
+  assert.deepEqual(after.map(displayArea), ['display', 'shelf', 'display']);
+  assert.deepEqual(after[0], copies[0]);
+  assert.deepEqual(after[2], copies[2]);
+});
+
+test('a fresh copy never imports an older save or its camera from the original kit', (t) => {
+  const storage = mockStorage(t);
+  const model = models[0];
+  storage.set(model.previousStorageKey, JSON.stringify({ fitted: model.partIds.map((id) => model.parts[id].previousPart) }));
+  storage.set('kito:copy:corrupt', '{');
+  storage.set('kito:copy:missing', JSON.stringify({ slug: 'other', created: 9 }));
+  savePlace(model, { spread: 8 });
+  const originals = readCollection([model]);
+  assert.equal(originals.length, 1);
+  assert.ok(originals[0].kit.fitted.length > 0);
+  const copy = newCopy(model, originals);
+  saveCopy(copy);
+  const restored = readCollection([model]);
+  assert.equal(restored.length, 2);
+  assert.deepEqual(restored[1].kit, EMPTY_KIT);
+  assert.equal(readPlace(restored[1].model, createTrays(model).trays).spread, 0);
+});
+
+test('shelf order survives reloads and new completions without changing the kits or copy numbers', (t) => {
+  mockStorage(t);
+  const [aircraft, car] = readCollection([models[0], skyline]);
+  const second = newCopy(skyline, [car]);
+  saveCopy(second);
+  const finish = (item) => saveKit(item.model, { ...EMPTY_KIT, fitted: item.model.partIds });
+  finish(aircraft);
+  finish(car);
+  const reload = () => shelves(readCollection(models), readShelfOrder()).display;
+  const initial = reload();
+  saveShelfOrder(moveBuild(initial, initial[1], 0));
+  assert.deepEqual(reload().map((entry) => entry.id), [car.id, aircraft.id]);
+  finish(second);
+  assert.deepEqual(reload().map((entry) => entry.id), [car.id, aircraft.id, second.id]);
+  saveShelfOrder(moveBuild(reload(), second, 1));
+  assert.deepEqual(reload().map((entry) => entry.id), [car.id, second.id, aircraft.id]);
+  saveKit(car.model, EMPTY_KIT);
+  assert.equal(reload()[0].number, 2);
+  finish(car);
+  assert.deepEqual(reload().map((entry) => entry.id), [car.id, second.id, aircraft.id]);
 });

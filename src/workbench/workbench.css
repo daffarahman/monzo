@@ -98,7 +98,7 @@
   gap: 10px;
   pointer-events: none;
 }
-.build-head h1 { margin: 0; font-size: 21px; font-weight: 600; line-height: 24px; text-align: center; }
+.build-head h1 { margin: 0; font-size: 21px; font-weight: 600; line-height: 24px; text-align: center; max-width: min(100%, 42vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress {
   --progress-fill: linear-gradient(to bottom, #459fe9, #1d5a9d);
   position: relative;
@@ -138,11 +138,41 @@
   pointer-events: none;
 }
 .stage-actions button { pointer-events: auto; }
+.display-build {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid #292f29;
+  border-radius: 30px;
+  color: #ffdc97;
+  background: #373e37;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 3px 8px #171d1736;
+  cursor: pointer;
+}
+.display-build:hover { background: #51594c; }
 .workshop[data-mode="menu"] .stage-actions {
   grid-auto-flow: column;
   justify-content: center;
   gap: clamp(24px, 6vw, 72px);
   bottom: max(24px, calc(12px + env(safe-area-inset-bottom)));
+}
+@media (max-width: 739px) {
+  .workshop .build-head { grid-template-columns: minmax(0, 1fr); }
+  .workshop .build-head h1 { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .workshop[data-mode="menu"] .stage-actions { inset-inline: 5px; gap: clamp(5px, 2vw, 15px); }
+  .workshop[data-mode="menu"] .stage-actions button { font-size: 11px; }
+}
+@media (max-width: 480px) {
+  /* Stop the scrollable tool rail above the My Collections button. */
+  .workshop[data-mode="menu"] .rail {
+    padding-top: clamp(12px, 3vh, 25px);
+    bottom: calc(var(--icon-button-size) + 54px + env(safe-area-inset-bottom));
+  }
+  .workshop[data-mode="menu"] .mode-back { position: static; }
 }
 .model-status, .photo-status {
   max-width: 360px;

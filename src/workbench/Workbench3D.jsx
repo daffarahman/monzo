@@ -1,9 +1,10 @@
-import React, { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { CanvasTexture, DoubleSide, MathUtils, Plane, Raycaster, SRGBColorSpace, Vector2, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import DecalInteraction, { DecalAnchor, DecalLayer, rotateDecal, useDecalMasks, useTextDecalMasks } from './Decals3D.jsx';
+import DecalInteraction, { DecalAnchor, rotateDecal } from './Decals3D.jsx';
+import { FittedParts, RenderBoundary, useKitParts } from './KitParts.jsx';
 import { materialProps } from './partMaterial.js';
 import { partPaint } from './finishes.js';
 import { createFitCheck } from './placement.js';
@@ -123,31 +124,6 @@ function PlacementRing({ part }) {
   );
 }
 
-function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, children }) {
-  const mesh = useRef();
-  const invalidate = useThree((state) => state.invalidate);
-  const start = useMemo(() => drop && !reduced
-    ? (drop.from ?? part.position.clone().add(new Vector3(0, 0.55, 0.42)))
-    : part.position, [drop, part, reduced]);
-  useLayoutEffect(() => {
-    partMeshes.current[id] = mesh.current;
-    return () => { delete partMeshes.current[id]; };
-  }, [id, partMeshes]);
-  useFrame((_, delta) => {
-    if (!mesh.current || mesh.current.position.distanceToSquared(part.position) < 0.00001) return;
-    mesh.current.position.lerp(part.position, 1 - Math.exp(-16 * delta));
-    if (mesh.current.position.distanceToSquared(part.position) < 0.00001) mesh.current.position.copy(part.position);
-    invalidate();
-  });
-  return (
-    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow={paint.opacity >= 1}>
-      <meshPhysicalMaterial key={paint.finish + (paint.opacity < 1 ? '-tinted' : '')} {...materialProps(paint)}
-        emissive="#e5a032" emissiveIntensity={selected ? 0.38 : 0} />
-      {children}
-    </mesh>
-  );
-}
-
 function photoBackground() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -165,7 +141,6 @@ function photoBackground() {
 
 function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibleDecals, dragId, lastFit, reduced,
   selectedDecalId, decalControls, actions, interaction, onReady, initialView, saveView }) {
-  const gltf = useLoader(GLTFLoader, model.geometry);
   const { camera, gl, invalidate, scene } = useThree();
   const cameraApi = useRef();
   const floating = useRef();
@@ -174,20 +149,13 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
   const partMeshes = useRef({});
   const decalEditor = useMemo(() => ({ controls: decalControls, partMeshes, preview: null }), [decalControls]);
   const [movingDecal, setMovingDecal] = useState(null);
-  const decalMasks = useDecalMasks();
-  const textMasks = useTextDecalMasks(visibleDecals);
   const backdrop = useMemo(photoBackground, []);
   const decals = mode === 'stickers' && movingDecal
     ? visibleDecals.map((decal) => decal.id === movingDecal.id ? {
       ...decal, partId: movingDecal.partId, center: movingDecal.center, orientation: movingDecal.orientation,
     } : decal) : visibleDecals;
   const selectedDecal = decals.find((decal) => decal.id === selectedDecalId);
-  const parts = useMemo(() => Object.fromEntries(model.partIds.map((id) => {
-    const part = gltf.nodes[id];
-    part.geometry.computeBoundingBox();
-    part.geometry.computeBoundingSphere();
-    return [id, part];
-  })), [model, gltf]);
+  const parts = useKitParts(model);
   const checkFit = useMemo(createFitCheck, []);
   const raycaster = useMemo(() => new Raycaster(), []);
   const ndc = useMemo(() => new Vector2(), []);
@@ -311,17 +279,8 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
         <planeGeometry args={[30, 30]} />
         <shadowMaterial opacity={0.19} depthWrite={false} />
       </mesh>
-      {kit.fitted.map((id) => (
-        <InstalledPart key={id} id={id} part={parts[id]} partMeshes={partMeshes}
-          paint={partPaint(id, model.parts[id], kit)} selected={id === selected}
-          drop={lastFit?.id === id ? lastFit : null} reduced={reduced}>
-          {decals.map((decal, index) => (
-            <DecalLayer key={decal.id} decal={decal} anchorPosition={parts[decal.partId].position}
-              part={parts[id]} mask={decal.shape === 'text' ? textMasks[decal.text] : decalMasks[decal.shape]}
-              editor={decal === selectedDecal ? decalEditor : null} order={index + 1} />
-          ))}
-        </InstalledPart>
-      ))}
+      <FittedParts model={model} kit={kit} parts={parts} decals={decals} partMeshes={partMeshes}
+        selected={selected} lastFit={lastFit} reduced={reduced} selectedDecal={selectedDecal} decalEditor={decalEditor} />
       {selectedDecal && <DecalAnchor key={selectedDecal.id} decal={selectedDecal} editor={decalEditor} />}
       {fitTarget && hint && <PlacementRing part={parts[fitTarget]} />}
       {fitTarget && (
@@ -339,13 +298,6 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
       )}
     </>
   );
-}
-
-class RenderBoundary extends Component {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { this.props.onError(); }
-  render() { return this.state.failed ? null : this.props.children; }
 }
 
 export default function Workbench3D({ opening, ...props }) {

@@ -4,6 +4,7 @@ import { parts } from './parts.js';
 
 export default {
   slug: 'nissan-z-proto',
+  category: 'car',
   name: 'Nissan Z Proto',
   description: 'Fit the two seats, black roof and silver roof rails. Build the rectangular grille and twin exhausts, then finish the hatch with the Fairlady Z script.',
   cover,

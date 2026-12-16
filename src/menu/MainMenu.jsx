@@ -52,14 +52,15 @@ function Turntable({ model, table }) {
   );
 }
 
-export default function MainMenu({ model, onCollections, onBuild }) {
+export default function MainMenu({ item, onCollections, onBuild }) {
+  const { model, kit, name, number } = item;
   const table = useRef(null);
-  const { started, completed } = readProgress(model);
+  const { started, completed } = readProgress(model, kit);
   const label = completed ? 'View Model' : started ? 'Continue Building' : 'Open Box';
   function openBox() {
     const box = table.current.querySelector('.box-perspective');
     const rect = box.getBoundingClientRect();
-    onBuild(completed, {
+    onBuild({
       angle: parseFloat(box.style.getPropertyValue('--box-angle')),
       x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, width: rect.width,
     });
@@ -72,11 +73,14 @@ export default function MainMenu({ model, onCollections, onBuild }) {
       </button>}
       <section className="model-showcase" aria-label={model.name}>
         <div className="wrap menu-layout">
-          <div className="menu-display"><Turntable model={model} table={table} /></div>
+          <div className="menu-display">
+            <Turntable key={item.id} model={model} table={table} />
+            {(name || number > 1) && <span className="menu-copy">{name || model.name} · #{number}</span>}
+          </div>
           <nav className="menu-actions" aria-label="Main menu">
             <IconButton icon={LibraryBig} label="My Collections" showLabel onClick={onCollections} />
             <IconButton icon={completed ? Box : started ? Wrench : PackageOpen} label={label} showLabel
-              onClick={started ? () => onBuild(completed) : openBox} />
+              onClick={started ? () => onBuild() : openBox} />
           </nav>
         </div>
       </section>

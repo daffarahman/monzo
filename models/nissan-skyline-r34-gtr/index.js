@@ -4,6 +4,7 @@ import { parts } from './parts.js';
 
 export default {
   slug: 'nissan-skyline-r34-gtr',
+  category: 'car',
   name: 'Nissan Skyline R34 GT-R',
   description: 'Assemble the wide arches, honeycomb grilles and four round tail lights. Mount the rear wing on the boot lid and fit the GT-R badges front and rear.',
   cover,

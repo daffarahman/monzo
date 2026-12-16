@@ -105,7 +105,8 @@ export function PartDialog({ type, model, codes, kit, id, removal, assets, onClo
             </Canvas>
           </div>
           <p>Drag to rotate. Pinch or scroll to zoom.</p>
-        </> : reset ? <p>All parts will return to their trays. This clears paint and stickers and resets the manual.
+        </> : reset ? <p>This copy will return to the kit shelf. This clears its paint and stickers and resets the manual.
+          To keep this build, choose Build another in My Collections.
           You can undo it until you leave the workbench.</p> : <>
           <p>These attached parts will also return to their trays. Paint and stickers stay on each part.</p>
           <ul>{removal.slice(1).map((part) => <li key={part}><b>{codes[part]}</b> {model.parts[part].name}</li>)}</ul>

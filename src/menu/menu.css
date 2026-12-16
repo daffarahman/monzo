@@ -42,9 +42,23 @@
 }
 
 .menu-display {
+  position: relative;
   display: grid;
   place-items: center;
   padding-top: 8dvh;
+}
+.menu-copy {
+  position: absolute;
+  bottom: 14px;
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px 14px;
+  background: #1d2824e0;
+  color: #fffdf4;
+  border-radius: 6px;
+  font-size: 14px;
 }
 .turntable {
   --box-width: min(62vw, 95dvh, 850px);
@@ -176,138 +190,14 @@
   gap: 8px;
   font-size: clamp(14px, 1.25vw, 18px);
 }
-@media (max-width: 380px) {
-  .menu-actions { padding-inline: 0; gap: 24px; }
-  .menu-actions .icon-button { font-size: 13px; }
+@media (max-width: 560px) {
+  .menu-actions { padding-inline: 0; }
+  .menu-actions .icon-button { font-size: clamp(12px, 3.5vw, 15px); }
 }
 .menu-actions .icon-button-face {
   width: clamp(48px, 8.6dvh, 76px);
 }
 .menu-actions svg { width: 46%; height: 46%; }
-
-.collections {
-  --collection-width: min(calc(100% - clamp(32px, 8vw, 112px)), 1184px);
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding-bottom: clamp(32px, 6vw, 72px);
-  color: #f2f3ee;
-  background: #252b29;
-}
-.collections-header h1, .collection-grid, .collection-detail {
-  width: var(--collection-width);
-  margin-inline: auto;
-}
-.collections-header {
-  display: grid;
-  justify-items: start;
-  gap: 20px;
-  padding-block: clamp(12px, 3vh, 25px) 24px;
-}
-.collections h1 {
-  margin-block: 0;
-  font-size: clamp(28px, 3vw, 42px);
-  line-height: 1.12;
-  font-weight: 500;
-  letter-spacing: -.03em;
-}
-.collections h1:focus { outline: none; }
-.collection-grid {
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  align-items: center;
-  gap: clamp(24px, 4vw, 56px);
-  margin-block: 0;
-  padding: 0;
-}
-.collection-model {
-  position: relative;
-  display: grid;
-  place-items: center;
-  container-type: inline-size;
-}
-.collection-complete {
-  position: absolute;
-  inset-block-start: 6px;
-  inset-inline-end: 6px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  aspect-ratio: 1;
-  border-radius: 5px;
-  background: #ffd54a;
-  color: #252519;
-}
-.collection-model .box-perspective { --box-width: 98cqw; }
-.collection-model:hover .box-front img { filter: brightness(1.08); }
-.collections a:focus-visible, .collections .select-model:focus-visible { outline-color: #ffd54a; }
-
-.collection-detail {
-  display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr);
-  gap: clamp(16px, 3vw, 40px);
-}
-.detail-cover {
-  display: block;
-  align-self: center;
-  width: 100%;
-}
-.model-info {
-  display: flex;
-  flex-direction: column;
-  padding: clamp(20px, 3vw, 36px);
-  border-radius: 8px;
-  background: #303733;
-}
-.model-info h1 { text-wrap: balance; }
-.model-info p {
-  max-width: 34ch;
-  margin: 12px 0 28px;
-  color: #c8ceca;
-  font-size: 15px;
-  line-height: 1.6;
-}
-.model-actions {
-  display: grid;
-  gap: 12px;
-  margin-top: auto;
-}
-.model-credits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.model-credits a, .select-model {
-  display: inline-grid;
-  place-items: center;
-  min-height: 44px;
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 999px;
-  background: #454d48;
-  color: #f2f3ee;
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-}
-.model-credits a:hover { background: #525c55; }
-.select-model {
-  min-height: 48px;
-  background: #ffd54a;
-  color: #252519;
-  font-weight: 600;
-  cursor: pointer;
-}
-.select-model:hover { background: #ffe078; }
-.select-model[aria-disabled="true"] {
-  background: #454d48;
-  color: #c8ceca;
-  cursor: default;
-}
-
-@media (max-width: 767px), (max-height: 480px) and (pointer: coarse) {
-  .collection-detail { grid-template-columns: minmax(0, 1fr); }
-}
 
 @media (max-aspect-ratio: 1/1) {
   .main-menu::before { background-position: 7% center; }
@@ -320,6 +210,7 @@
   .menu-display { padding-top: 1dvh; }
   .menu-actions { padding-bottom: 8px; }
   .menu-actions .icon-button { gap: 2px; font-size: 13px; }
+  .menu-copy { bottom: 0; font-size: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .menu-display { animation: reveal-menu 450ms ease-out both; }
