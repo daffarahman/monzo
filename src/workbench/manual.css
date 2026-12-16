@@ -45,7 +45,30 @@
   background: linear-gradient(to right, #241e1859, #382d2126 19%, #443b3210 44%, transparent);
 }
 .manual-page.left::after { inset-inline: auto 0; transform: scaleX(-1); }
-.manual-page canvas { display: block; width: 100%; height: 100%; }
+.manual-page canvas { display: block; width: 100%; height: 84%; object-fit: contain; }
+.manual-imprint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 16%;
+  padding: 0 8%;
+  color: #313831;
+  font: 600 clamp(10px, 3.6cqw, 19px)/1 'IBM Plex Mono', monospace;
+}
+.manual-imprint strong { font-weight: 600; white-space: nowrap; }
+.manual-imprint span { font-size: 0.8em; color: #687066; order: 2; }
+.manual-imprint::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin: 0 5%;
+  background: #c3c6bf;
+  order: 1;
+}
+.manual-page.right .manual-imprint { flex-direction: row-reverse; }
+@container (width < 195px) {
+  .manual-imprint span, .manual-imprint::after { display: none; }
+}
 .manual-cover {
   height: 100%;
   padding: 7%;

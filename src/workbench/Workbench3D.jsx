@@ -4,11 +4,11 @@ import { CanvasTexture, DoubleSide, MathUtils, Plane, Raycaster, SRGBColorSpace,
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import DecalInteraction, { DecalAnchor, DecalLayer, rotateDecal, useDecalMasks, useTextDecalMasks } from './Decals3D.jsx';
-import { plasticFinish } from './partMaterial.js';
+import { materialProps } from './partMaterial.js';
+import { partPaint } from './finishes.js';
 import { createFitCheck } from './placement.js';
+import { listenForTaps } from './taps.js';
 import { photoCanvas } from './photo.js';
-import { PRIMER } from './kit.js';
-import { renderThumbnails } from './thumbnails.js';
 
 const TARGET = new Vector3(0, -0.05, 0);
 const VIEW_DIRECTION = new Vector3(10.4, 6.05, 11.8).normalize();
@@ -20,14 +20,20 @@ const NO_HIT = () => {};
 const POINTER_SNAP_RADIUS = 20;
 const TOUCH_SNAP_RADIUS = 32;
 const CLICK_FIT_RADIUS = 13;
+const TOUCH_LIFT = 42;
 
-function setView(camera, orbit, distance) {
-  orbit.target.copy(TARGET);
-  camera.position.copy(TARGET).addScaledVector(VIEW_DIRECTION, distance);
+function setView(camera, orbit, distance, view) {
+  if (view) {
+    orbit.target.fromArray(view.target);
+    camera.position.fromArray(view.direction).multiplyScalar(distance * view.zoom).add(orbit.target);
+  } else {
+    orbit.target.copy(TARGET);
+    camera.position.copy(TARGET).addScaledVector(VIEW_DIRECTION, distance);
+  }
   orbit.update();
 }
 
-function Camera({ dragging, cameraApi }) {
+function Camera({ mode, dragging, cameraApi, initialView, saveView }) {
   const { camera, gl, invalidate, size } = useThree();
   const controls = useRef();
   const baseDistance = useRef(null);
@@ -35,47 +41,91 @@ function Camera({ dragging, cameraApi }) {
   useLayoutEffect(() => {
     const orbit = new OrbitControls(camera, gl.domElement);
     orbit.zoomSpeed = 0.78;
-    orbit.addEventListener('change', invalidate);
+    function changed() {
+      invalidate();
+      if (!baseDistance.current) return;
+      const offset = camera.position.clone().sub(orbit.target);
+      // Relative distance preserves the framing across device sizes.
+      saveView({ target: orbit.target.toArray(), zoom: offset.length() / baseDistance.current,
+        direction: offset.normalize().toArray() });
+    }
+    orbit.addEventListener('change', changed);
     controls.current = orbit;
-    cameraApi.current = () => { setView(camera, orbit, baseDistance.current ?? VIEW_DISTANCE); invalidate(); };
+    cameraApi.current = (view) => { setView(camera, orbit, baseDistance.current ?? VIEW_DISTANCE, view); invalidate(); };
     return () => {
-      orbit.removeEventListener('change', invalidate);
+      orbit.removeEventListener('change', changed);
       orbit.dispose();
       controls.current = undefined;
       cameraApi.current = undefined;
     };
-  }, [camera, cameraApi, gl, invalidate]);
+  }, [camera, cameraApi, gl, invalidate, saveView]);
 
   useLayoutEffect(() => {
     if (!size.width || !size.height) return;
     const orbit = controls.current;
-    // Leave room for overlay controls at narrow sizes while keeping the same framing across modes.
-    const toolSpace = Math.min(size.width * 0.48, 208);
-    const pixelsPerUnit = Math.min((size.width - toolSpace) / 7.85, size.width / 9.3, size.height / 7.7);
+    const painting = mode === 'paint';
+    const withPanel = mode === 'build' || painting;
+    const bottomTray = withPanel && size.width <= 739 && size.height >= size.width;
+    const tray = painting ? MathUtils.clamp(size.width * 0.19, 230, 272)
+      : size.width < 740 ? 104 : MathUtils.clamp(size.width * 0.2, 200, 278);
+    const usableWidth = Math.max(size.width - 1.7 * tray, size.width * 0.44);
+    const pixelsPerUnit = bottomTray
+      ? Math.min(size.width / 8.8, Math.max(135, size.height - 344) / 7.2)
+      : Math.min(usableWidth / 8.5, size.width / 9.3, size.height / 7.7);
     const halfHeight = size.height / (2 * pixelsPerUnit);
     const distance = Math.max(VIEW_DISTANCE, halfHeight / Math.tan(MathUtils.degToRad(MAX_FOV / 2)));
     camera.fov = MathUtils.radToDeg(2 * Math.atan(halfHeight / distance));
-    camera.updateProjectionMatrix();
+    // Move the projection clear of the tray without changing the saved orbit.
+    const shift = painting ? Math.round(tray * 0.46) : size.width < 740 ? 42 : 28;
+    if (bottomTray && painting) camera.setViewOffset(size.width, size.height, 0, 84, size.width, size.height);
+    else if (withPanel && !bottomTray) camera.setViewOffset(size.width, size.height, -shift, 0, size.width, size.height);
+    else camera.clearViewOffset();
     orbit.minDistance = MIN_VIEW_DISTANCE;
     orbit.maxDistance = distance / 0.52;
-    if (baseDistance.current === null) {
-      setView(camera, orbit, distance);
+    const previous = baseDistance.current;
+    baseDistance.current = distance;
+    if (previous === null) {
+      setView(camera, orbit, distance, initialView);
     } else {
-      camera.position.sub(orbit.target).multiplyScalar(distance / baseDistance.current).add(orbit.target);
+      camera.position.sub(orbit.target).multiplyScalar(distance / previous).add(orbit.target);
       orbit.update();
     }
-    baseDistance.current = distance;
     invalidate();
-  }, [camera, invalidate, size.width, size.height]);
+  }, [mode, camera, initialView, invalidate, size.width, size.height]);
 
   useEffect(() => { controls.current.enabled = !dragging; }, [dragging]);
   return null;
 }
 
-function InstalledPart({ id, part, partMeshes, color, opacity, selected, drop, reduced, onPick, children }) {
+// Keep the optional hint legible even for details smaller than a fingertip.
+function PlacementRing({ part }) {
+  const marker = useRef(null);
+  const view = useMemo(() => new Vector2(), []);
+  const center = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const depth = -center.copy(part.position).applyMatrix4(camera.matrixWorldInverse).z;
+    const unit = camera.getViewSize(Math.max(depth, camera.near), view).y / size.height;
+    marker.current.visible = depth > 0 && part.geometry.boundingSphere.radius < 24 * unit;
+    marker.current.quaternion.copy(camera.quaternion);
+    marker.current.scale.setScalar(unit);
+  });
+  return (
+    <group ref={marker} position={part.position}>
+      <mesh renderOrder={1001} raycast={NO_HIT}>
+        <ringGeometry args={[15, 19, 48]} />
+        <meshBasicMaterial color="#31372c" transparent depthTest={false} depthWrite={false} />
+      </mesh>
+      <mesh renderOrder={1002} raycast={NO_HIT}>
+        <ringGeometry args={[16, 18, 48]} />
+        <meshBasicMaterial color="#ffda78" transparent depthTest={false} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, children }) {
   const mesh = useRef();
   const invalidate = useThree((state) => state.invalidate);
-  const transparent = opacity < 1;
   const start = useMemo(() => drop && !reduced
     ? (drop.from ?? part.position.clone().add(new Vector3(0, 0.55, 0.42)))
     : part.position, [drop, part, reduced]);
@@ -90,10 +140,9 @@ function InstalledPart({ id, part, partMeshes, color, opacity, selected, drop, r
     invalidate();
   });
   return (
-    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow={!transparent}
-      onClick={(event) => { if (event.delta <= 6) { event.stopPropagation(); onPick(); } }}>
-      <meshPhysicalMaterial {...plasticFinish} color={color} opacity={opacity} transparent={transparent} depthWrite={!transparent}
-        emissive="#80642c" emissiveIntensity={selected ? 0.11 : 0} />
+    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow={paint.opacity >= 1}>
+      <meshPhysicalMaterial key={paint.finish + (paint.opacity < 1 ? '-tinted' : '')} {...materialProps(paint)}
+        emissive="#e5a032" emissiveIntensity={selected ? 0.38 : 0} />
       {children}
     </mesh>
   );
@@ -114,7 +163,8 @@ function photoBackground() {
   return texture;
 }
 
-function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, lastFit, reduced, selectedDecalId, decalControls, actions, interaction, onThumbnails }) {
+function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibleDecals, dragId, lastFit, reduced,
+  selectedDecalId, decalControls, actions, interaction, onReady, initialView, saveView }) {
   const gltf = useLoader(GLTFLoader, model.geometry);
   const { camera, gl, invalidate, scene } = useThree();
   const cameraApi = useRef();
@@ -125,16 +175,17 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
   const decalEditor = useMemo(() => ({ controls: decalControls, partMeshes, preview: null }), [decalControls]);
   const [movingDecal, setMovingDecal] = useState(null);
   const decalMasks = useDecalMasks();
-  const textMasks = useTextDecalMasks(kit.decals);
+  const textMasks = useTextDecalMasks(visibleDecals);
   const backdrop = useMemo(photoBackground, []);
   const decals = mode === 'stickers' && movingDecal
-    ? kit.decals.map((decal) => decal.id === movingDecal.id ? {
+    ? visibleDecals.map((decal) => decal.id === movingDecal.id ? {
       ...decal, partId: movingDecal.partId, center: movingDecal.center, orientation: movingDecal.orientation,
-    } : decal) : kit.decals;
+    } : decal) : visibleDecals;
   const selectedDecal = decals.find((decal) => decal.id === selectedDecalId);
   const parts = useMemo(() => Object.fromEntries(model.partIds.map((id) => {
     const part = gltf.nodes[id];
     part.geometry.computeBoundingBox();
+    part.geometry.computeBoundingSphere();
     return [id, part];
   })), [model, gltf]);
   const checkFit = useMemo(createFitCheck, []);
@@ -145,9 +196,8 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
   const normal = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => onThumbnails(renderThumbnails(gl, parts, model.parts), parts, gl));
-    return () => cancelAnimationFrame(frame);
-  }, [gl, onThumbnails, parts, model]);
+    onReady(parts, gl);
+  }, [gl, onReady, parts]);
   useEffect(() => () => backdrop.dispose(), [backdrop]);
 
   function cast(clientX, clientY, rect) {
@@ -155,20 +205,49 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
     raycaster.setFromCamera(ndc, camera);
   }
 
-  function withinFitRadius(id, ray, rect, radius) {
+  function withinFitRadius(id, ray, rect, radius, touch) {
     const part = parts[id];
     const depth = Math.max(camera.near, -normal.copy(part.position).applyMatrix4(camera.matrixWorldInverse).z);
     const unitsPerPixel = camera.getViewSize(depth, viewSize).y / rect.height;
-    return checkFit(ray, part, radius * unitsPerPixel, model.parts[id].fitAcrossGaps);
+    const size = part.geometry.boundingSphere.radius / unitsPerPixel;
+    const extra = touch ? Math.max(0, 14 - size) : 0;
+    return checkFit(ray, part, (radius + extra) * unitsPerPixel, model.parts[id].fitAcrossGaps);
   }
 
-  function raycastFit(pointer, hits) {
+  // Test the lifted piece and the fingertip. Use the same rule for the
+  // magnetic preview and release, including when the finger hides the pivot.
+  function dragPosition(id, x, y, touch, position, canFit) {
     const rect = gl.domElement.getBoundingClientRect();
-    if (withinFitRadius(fitTarget, pointer.ray, rect, CLICK_FIT_RADIUS)) {
-      // The preview is an overlay. Give it priority even over an installed part.
-      hits.push({ object: this, distance: 0, point: pointer.ray.origin });
+    const radius = touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS;
+    cast(x, touch ? y - TOUCH_LIFT : y, rect);
+    plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), parts[id].position);
+    raycaster.ray.intersectPlane(plane, position);
+    if (!canFit) return false;
+    let near = withinFitRadius(id, raycaster.ray, rect, radius, touch);
+    if (!near && touch) {
+      cast(x, y, rect);
+      near = withinFitRadius(id, raycaster.ray, rect, radius, touch);
     }
+    if (near) position.lerp(parts[id].position, reduced ? 1 : 0.68);
+    return near;
   }
+
+  useLayoutEffect(() => {
+    if (mode === 'stickers' || mode === 'photo' || dragId) return;
+    return listenForTaps(gl.domElement, (x, y, touch) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      cast(x, y, rect);
+      const id = actions.current.fitTarget;
+      if (id && withinFitRadius(id, raycaster.ray, rect, touch ? 22 : CLICK_FIT_RADIUS, touch)) {
+        actions.current.fit(id);
+        return true;
+      }
+      const [hit] = raycaster.intersectObjects(Object.values(partMeshes.current), false);
+      if (!hit) return false;
+      actions.current.pick(hit.object.userData.partId);
+      return true;
+    }, () => cameraApi.current?.());
+  }, [actions, camera, checkFit, dragId, gl, mode, model, ndc, normal, parts, raycaster, viewSize]);
 
   useLayoutEffect(() => {
     function cancel() {
@@ -177,19 +256,15 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
     }
     interaction.current = {
       drag(id, x, y, touch) {
-        drag.current = { id, x, y, radius: touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS };
+        drag.current = { id, x, y, touch };
         invalidate();
       },
       drop(id, x, y, touch) {
-        const rect = gl.domElement.getBoundingClientRect();
-        const radius = touch ? TOUCH_SNAP_RADIUS : POINTER_SNAP_RADIUS;
-        cast(x, y, rect);
+        const from = new Vector3();
         const fits = document.elementFromPoint(x, y) === gl.domElement
-          && withinFitRadius(id, raycaster.ray, rect, radius);
+          && dragPosition(id, x, y, touch, from, true);
         cancel();
-        if (!fits) return null;
-        plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), parts[id].position);
-        return raycaster.ray.intersectPlane(plane, new Vector3());
+        return fits ? from : null;
       },
       cancel,
       rotate(decal, angle) { return rotateDecal(decal, angle, camera); },
@@ -197,7 +272,7 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
         decalEditor.preview = decal;
         invalidate();
       },
-      reset() { cameraApi.current?.(); },
+      reset(view) { cameraApi.current?.(view); },
       async capture(video, mirrored) {
         // Read immediately after rendering so the WebGL drawing buffer can be discarded normally.
         gl.render(scene, camera);
@@ -206,36 +281,28 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
       },
     };
     return () => { interaction.current = undefined; };
-  }, [camera, checkFit, decalEditor, gl, interaction, invalidate, model, ndc, normal, parts, plane, raycaster, scene, viewSize]);
+  }, [actions, camera, checkFit, decalEditor, gl, interaction, invalidate, model, ndc, normal, parts, plane, raycaster, reduced, scene, viewSize]);
 
   useFrame(() => {
     const mesh = floating.current;
     const preview = fittingPreview.current;
     const active = drag.current;
     if (!mesh || !active) {
-      if (preview) preview.visible = false;
+      if (preview) preview.visible = hint;
       return;
     }
-    const rect = gl.domElement.getBoundingClientRect();
     mesh.visible = document.elementFromPoint(active.x, active.y) === gl.domElement;
-    if (mesh.visible) cast(active.x, active.y, rect);
-    if (preview) {
-      preview.visible = mesh.visible && active.id === fitTarget
-        && withinFitRadius(active.id, raycaster.ray, rect, active.radius);
-    }
-    if (!mesh.visible) return;
-    plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(normal), parts[active.id].position);
-    raycaster.ray.intersectPlane(plane, mesh.position);
-    mesh.position.addScaledVector(raycaster.ray.direction, -0.1);
+    const near = mesh.visible && dragPosition(active.id, active.x, active.y, active.touch, mesh.position, active.id === fitTarget);
+    if (preview) preview.visible = near || hint;
   });
 
   return (
     <>
       {mode === 'photo' && !liveCamera && <primitive object={backdrop} attach="background" />}
-      <Camera dragging={Boolean(dragId)} cameraApi={cameraApi} />
+      <Camera mode={mode} dragging={Boolean(dragId)} cameraApi={cameraApi} initialView={initialView} saveView={saveView} />
       {mode === 'stickers' && <DecalInteraction actions={actions} parts={parts} partMeshes={partMeshes} onPreview={setMovingDecal} />}
-      <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.78} />
-      <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.65} castShadow
+      <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.12} />
+      <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.25} castShadow
         shadow-mapSize={[1024, 1024]} shadow-camera-top={6} shadow-camera-bottom={-6}
         shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-near={0.5} shadow-camera-far={22}
         shadow-normalBias={0.034} shadow-radius={8} />
@@ -246,11 +313,8 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
       </mesh>
       {kit.fitted.map((id) => (
         <InstalledPart key={id} id={id} part={parts[id]} partMeshes={partMeshes}
-          color={kit.paint[id] ?? model.parts[id].defaultColor ?? PRIMER}
-          opacity={kit.opacity[id] ?? model.parts[id].defaultOpacity ?? 1} selected={id === selected}
-          drop={lastFit?.id === id ? lastFit : null} reduced={reduced} onPick={() => {
-            if (!actions.current.decalsActive) actions.current.pick(id);
-          }}>
+          paint={partPaint(id, model.parts[id], kit)} selected={id === selected}
+          drop={lastFit?.id === id ? lastFit : null} reduced={reduced}>
           {decals.map((decal, index) => (
             <DecalLayer key={decal.id} decal={decal} anchorPosition={parts[decal.partId].position}
               part={parts[id]} mask={decal.shape === 'text' ? textMasks[decal.text] : decalMasks[decal.shape]}
@@ -259,21 +323,18 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, dragId, last
         </InstalledPart>
       ))}
       {selectedDecal && <DecalAnchor key={selectedDecal.id} decal={selectedDecal} editor={decalEditor} />}
+      {fitTarget && hint && <PlacementRing part={parts[fitTarget]} />}
       {fitTarget && (
-        <mesh ref={fittingPreview} position={parts[fitTarget].position} geometry={parts[fitTarget].geometry} visible={false} renderOrder={1}
-          raycast={raycastFit}
-          onClick={(event) => {
-            if (event.delta > 6 || fitTarget !== actions.current.fitTarget) return;
-            event.stopPropagation();
-            actions.current.fit(fitTarget);
-          }}>
-          <meshStandardMaterial color="#ac7442" roughness={0.85} side={DoubleSide}
-            transparent opacity={0.78} depthTest={false} depthWrite={false} />
+        <mesh ref={fittingPreview} position={parts[fitTarget].position} geometry={parts[fitTarget].geometry}
+          visible={hint} renderOrder={1000} raycast={NO_HIT}>
+          <meshBasicMaterial color="#ffc35b" side={DoubleSide}
+            transparent opacity={0.65} depthTest={false} depthWrite={false} />
         </mesh>
       )}
       {dragId && (
-        <mesh ref={floating} geometry={parts[dragId].geometry} raycast={NO_HIT} visible={false}>
-          <meshPhysicalMaterial {...plasticFinish} color={model.parts[dragId].defaultColor ?? PRIMER} />
+        <mesh ref={floating} geometry={parts[dragId].geometry} raycast={NO_HIT} visible={false} renderOrder={999}>
+          <meshPhysicalMaterial {...materialProps(partPaint(dragId, model.parts[dragId], kit))}
+            transparent depthTest={false} depthWrite={false} opacity={0.92} />
         </mesh>
       )}
     </>
@@ -287,7 +348,17 @@ class RenderBoundary extends Component {
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-export default function Workbench3D(props) {
+export default function Workbench3D({ opening, ...props }) {
+  // Preload geometry while the box settles, then warm up WebGL in the
+  // background without advancing the user's unpacking steps.
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    if (!opening) return;
+    useLoader.preload(GLTFLoader, props.model.geometry);
+    const timer = setTimeout(() => setRevealed(true), 1960);
+    return () => clearTimeout(timer);
+  }, [opening, props.model.geometry]);
+  if (opening && !revealed) return null;
   return (
     <RenderBoundary onError={props.onError}>
       <Canvas shadows="variance" dpr={[1, 1.7]} frameloop="demand"

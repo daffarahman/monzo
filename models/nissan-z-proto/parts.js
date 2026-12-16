@@ -2,7 +2,7 @@ import {
   above, black, charcoal, chassis, clear, frame, front, part, rear, red, right, sides, silver, wheels,
 } from '../nissan-parts.js';
 
-const yellow = { defaultColor: '#ffdf12' };
+const yellow = { defaultColor: '#ffdf12', finish: 'metallic' };
 const glass = { defaultColor: '#314857', defaultOpacity: 0.73 };
 const alloy = { defaultColor: '#636970', fitAcrossGaps: true };
 const white = { defaultColor: '#f5faff' };

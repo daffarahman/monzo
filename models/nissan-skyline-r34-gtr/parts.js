@@ -2,7 +2,7 @@ import {
   above, amber, black, charcoal, chassis, clear, frame, front, left, part, rear, red, right, sides, silver, wheels,
 } from '../nissan-parts.js';
 
-const blue = { defaultColor: '#1168c6' };
+const blue = { defaultColor: '#1168c6', finish: 'metallic' };
 const blueFrame = { ...blue, fitAcrossGaps: true };
 const alloy = { defaultColor: '#969ea6', fitAcrossGaps: true };
 const mesh = { ...charcoal, fitAcrossGaps: true };

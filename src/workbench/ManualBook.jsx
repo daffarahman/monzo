@@ -14,7 +14,7 @@ function Diagram({ diagrams, step }) {
   return <canvas ref={canvas} />;
 }
 
-function Page({ side, step, model, diagrams }) {
+function Page({ side, step, model, diagrams, parts, number }) {
   if (step < -1) return null;
   return (
     <div className={`manual-page ${side}`}>
@@ -22,12 +22,29 @@ function Page({ side, step, model, diagrams }) {
         <strong>MANUAL BOOK</strong>
         <img src={model.cover} alt="" draggable={false} />
         <span>{model.name}</span>
-      </div> : <Diagram diagrams={diagrams} step={step} />}
+      </div> : <>
+        <Diagram diagrams={diagrams} step={step} />
+        <div className="manual-imprint">
+          <strong>{parts.join(' + ')}</strong>
+          <span>{number}</span>
+        </div>
+      </>}
     </div>
   );
 }
 
-export default function ManualBook({ model, assets, spread, onSpreadChange, reduced }) {
+// The cover can land on the bench while the 3D diagrams are still loading.
+export function ManualCover({ model }) {
+  return (
+    <aside className="manual" aria-hidden="true">
+      <div className="manual-surface">
+        <div className="manual-paper"><Page side="right" step={-1} model={model} /></div>
+      </div>
+    </aside>
+  );
+}
+
+export default function ManualBook({ model, codes, assets, spread, onSpreadChange, reduced }) {
   const diagrams = useMemo(() => createManualDiagrams(model, assets), [model, assets]);
   useEffect(() => () => diagrams.dispose(), [diagrams]);
 
@@ -162,12 +179,19 @@ export default function ManualBook({ model, assets, spread, onSpreadChange, redu
     if (!index) return side === 'left' ? -2 : -1;
     return (index - 1) * 2 + first + (side === 'right' ? 1 : 0);
   }
+  function pageParts(step) {
+    if (step < 0 || step >= count) return [];
+    // The first illustration in an even-length kit already shows two pieces.
+    return model.partIds.slice(step === first ? 0 : step, step + 1);
+  }
   function page(index, side) {
-    return <Page side={side} step={stepAt(index, side)} model={model} diagrams={diagrams} />;
+    const step = stepAt(index, side);
+    return <Page side={side} step={step} model={model} diagrams={diagrams}
+      parts={pageParts(step).map((id) => codes[id])} number={step - first + 1} />;
   }
   const label = spread === 0 ? 'Cover' : ['left', 'right'].map((side) => {
-    const id = model.partIds[stepAt(spread, side)];
-    return id ? model.parts[id].name : model.name;
+    const ids = pageParts(stepAt(spread, side));
+    return ids.map((id) => codes[id] + ' ' + model.parts[id].name).join(', ') || model.name;
   }).join(', ');
   const Resize = expanded ? Minimize2 : Maximize2;
 

@@ -1,12 +1,19 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronDown, Paintbrush, Sticker, Wrench } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Camera, ChevronDown, Paintbrush, Scan, Sticker, Vibrate, Wrench } from 'lucide-react';
 import Workbench3D from './Workbench3D.jsx';
-import ManualBook from './ManualBook.jsx';
+import ManualBook, { ManualCover } from './ManualBook.jsx';
+import PartsTray from './PartsTray.jsx';
+import { HistoryButtons, PartActions, PartDialog } from './PartActions.jsx';
+import { createHistory, editHistory } from './history.js';
+import { createTrays } from '../../models/trays.js';
+import useWorkbenchPlace from './useWorkbenchPlace.js';
 import ColorPalette from './ColorPalette.jsx';
+import PaintStation from './PaintStation.jsx';
+import { coating, paintPart, partPaint } from './finishes.js';
 import DecalTools from './DecalTools.jsx';
 import DecalControls from './DecalControls.jsx';
 import IconButton from '../ui/IconButton.jsx';
-import { EMPTY_KIT, PRIMER, WHITE, missingParts, nextPart, readKit, saveKit } from './kit.js';
+import { EMPTY_KIT, PRIMER, WHITE, detachParts, missingParts, nextPart, readKit, removalGroup, saveKit } from './kit.js';
 import { readStickerText } from './decals.js';
 import { restoreDecals } from './restoreDecals.js';
 import BackButton from '../ui/BackButton.jsx';
@@ -42,52 +49,6 @@ function ModeMenu({ menuRef, onMode }) {
   );
 }
 
-function shuffleParts(ids) {
-  const order = [...ids];
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  return order;
-}
-
-function PartsRail({ model, order, fitted, selected, thumbnails, dragId, pick, start, reduced }) {
-  const list = useRef(null);
-  const remaining = useMemo(() => {
-    const installed = new Set(fitted);
-    return order.filter((id) => !installed.has(id));
-  }, [order, fitted]);
-  const previous = useRef(remaining);
-  useLayoutEffect(() => {
-    const rows = list.current.children;
-    const before = previous.current;
-    previous.current = remaining;
-    if (reduced || remaining.length >= before.length || rows.length < 2) return;
-    const gap = rows[1].offsetTop - rows[0].offsetTop;
-    const first = remaining.findIndex((id, i) => before[i] !== id);
-    if (first < 0) return;
-    const { scrollTop, clientHeight } = list.current;
-    const end = Math.min(rows.length, Math.ceil((scrollTop + clientHeight) / gap));
-    for (let i = Math.max(first, Math.floor(scrollTop / gap)); i < end; i++) {
-      rows[i].animate([{ transform: `translateY(${gap}px)` }, { transform: 'none' }],
-        { duration: 240, easing: 'cubic-bezier(.22,.68,.22,1)' });
-    }
-  }, [remaining, reduced]);
-  return (
-    <div ref={list} className="rail-scroll part-scroll" role="group" aria-label="Parts">
-      {remaining.map((id) => (
-        <button type="button" key={id} className="part" data-part={id}
-          data-dragging={dragId === id || undefined} aria-pressed={selected === id}
-          aria-label={model.parts[id].name}
-          onPointerDown={(event) => start(event, id)}
-          onClick={(event) => { if (event.detail === 0) pick(id); }}>
-          {thumbnails[id] && <img src={thumbnails[id]} alt="" draggable={false} />}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function Progress({ model, count, status }) {
   const percentage = Math.round(count * 100 / model.partIds.length);
   return (
@@ -99,17 +60,6 @@ function Progress({ model, count, status }) {
       </div>
       {status && <p className="model-status" role="status">{status}</p>}
     </header>
-  );
-}
-
-function PaintOpacity({ opacity, onOpacity }) {
-  return (
-    <label className="paint-opacity">
-      <span>Opacity</span>
-      <input type="range" min={0} max={100} value={opacity} aria-valuetext={`${opacity}%`}
-        onChange={(event) => onOpacity(event.target.valueAsNumber)} />
-      <span aria-hidden="true">{opacity}%</span>
-    </label>
   );
 }
 
@@ -134,14 +84,24 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
   );
 }
 
-export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
-  const [kit, setKit] = useState(() => readKit(model));
-  const [partOrder, setPartOrder] = useState(() => shuffleParts(model.partIds));
-  const [manualSpread, setManualSpread] = useState(0);
+export default function Workbench({ model, savedColors, onSaveColor, savedPaints, onSavePaint, onBack, viewModel, opening }) {
+  const [history, dispatch] = useReducer(editHistory, model, (model) => createHistory(readKit(model)));
+  const { kit } = history;
+  function setKit(update, group) {
+    dispatch({ type: 'edit', update, group, time: performance.now() });
+  }
+  const [dialog, setDialog] = useState(null);
+  const [hint, setHint] = useState(false);
+  const [drawer, setDrawer] = useState('compact');
+  const [vibrate, setVibrate] = useState(() => {
+    try { return localStorage.getItem('kito:vibrate') === 'true'; } catch { return false; }
+  });
+  const { trays, codes } = useMemo(() => createTrays(model), [model]);
+  const { mode, setMode, spread, setSpread, tray, setTray, resetPlace, revision, getPlace,
+    initialView, saveView, getScroll, saveScroll } = useWorkbenchPlace(model, trays, viewModel);
   const [selected, setSelected] = useState(null);
-  const [paintColor, setPaintColor] = useState(PRIMER);
-  const [paintOpacity, setPaintOpacity] = useState(100);
-  const [mode, setMode] = useState('menu');
+  const [brush, setBrush] = useState({ color: PRIMER, ...coating(), opacity: 1 });
+  const [sampling, setSampling] = useState(false);
   const [decalShape, setDecalShape] = useState('square');
   const [decalColor, setDecalColor] = useState(WHITE);
   const [decalText, setDecalText] = useState('');
@@ -154,7 +114,8 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
   const [photoError, setPhotoError] = useState('');
   const menuRef = useRef(null);
   const backRef = useRef(null);
-  const lastMode = useRef(null);
+  const lastMode = useRef(mode === 'menu' ? 'build' : mode);
+  const returnedPart = useRef(null);
   const interaction = useRef();
   const decalControls = useRef(null);
   const press = useRef(null);
@@ -164,46 +125,46 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
 
   useEffect(() => { saveKit(model, kit); }, [model, kit]);
   useLayoutEffect(() => {
+    if (opening) return;
     const focus = mode === 'menu'
       ? menuRef.current?.querySelector(`[data-mode="${lastMode.current}"]`)
       : backRef.current;
     focus?.focus({ preventScroll: true });
-  }, [mode]);
+  }, [mode, opening]);
   const renderError = useCallback(() => setError(true), []);
-  const partsReady = useCallback((thumbnails, meshes, renderer) => {
-    setAssets({ thumbnails, meshes, renderer });
-    setKit((previous) => restoreDecals(previous, model.parts, meshes, model.previousPivots));
+  const partsReady = useCallback((meshes, renderer) => {
+    setAssets({ thumbnails: {}, meshes, renderer });
+    dispatch({ type: 'restore', update: (previous) => restoreDecals(previous, model.parts, meshes, model.previousPivots) });
   }, [model]);
 
   const building = mode === 'build';
   const painting = mode === 'paint';
   const decalsActive = mode === 'stickers';
-  const paletteColor = painting ? paintColor : decalColor;
   const photoActive = mode === 'photo';
   const photoCamera = usePhotoCamera(photoActive);
   const assemblySelection = building ? selected : null;
-  const candidate = building ? (assemblySelection ?? nextPart(model, kit.fitted)) : null;
-  const unfitted = candidate && !kit.fitted.includes(candidate);
-  const fitTarget = unfitted && !missingParts(model, candidate, kit.fitted).length ? candidate : null;
+  const unfitted = assemblySelection && !kit.fitted.includes(assemblySelection);
+  const fitTarget = unfitted && !missingParts(model, selected, kit.fitted).length ? selected : null;
+  const keyboardTarget = building && !selected ? nextPart(model, kit.fitted) : fitTarget;
+  const removal = assemblySelection && !unfitted ? removalGroup(model, kit.fitted, selected) : [];
+  const visibleDecals = useMemo(() => kit.decals.filter(({ partId }) => kit.fitted.includes(partId)), [kit.decals, kit.fitted]);
   const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
-  const canDisassemble = mode === 'menu' && kit.fitted.length > 0;
+  const canDisassemble = mode === 'menu' && (kit.fitted.length > 0 || kit.decals.length > 0 || Object.keys(kit.paint).length > 0);
   const ready = assets !== null;
 
+  function selectPart(id) {
+    setSelected(id);
+    setHint(false);
+    if (id) setDrawer('compact');
+  }
+
   function pick(id) {
-    if (building) setSelected(id);
-    if (painting) {
-      const opacity = paintOpacity / 100;
-      setKit((previous) => {
-        if (!previous.fitted.includes(id)) return previous;
-        const currentColor = previous.paint[id] ?? model.parts[id].defaultColor ?? PRIMER;
-        const currentOpacity = previous.opacity[id] ?? model.parts[id].defaultOpacity ?? 1;
-        if (currentColor === paintColor && currentOpacity === opacity) return previous;
-        return {
-          ...previous,
-          paint: { ...previous.paint, [id]: paintColor },
-          opacity: { ...previous.opacity, [id]: opacity },
-        };
-      });
+    if (building) selectPart(id);
+    if (painting && sampling) {
+      setBrush(partPaint(id, model.parts[id], kit));
+      setSampling(false);
+    } else if (painting) {
+      setKit((previous) => paintPart(previous, model, id, brush));
     }
   }
 
@@ -211,18 +172,19 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
     if (kit.fitted.includes(id) || missingParts(model, id, kit.fitted).length) return;
     setKit((previous) => previous.fitted.includes(id) ? previous : { ...previous, fitted: [...previous.fitted, id] });
     setLastFit({ id, from });
-    setSelected(null);
+    selectPart(null);
 
     const sound = snapAudio.current;
     sound.currentTime = 0;
     sound.play().catch(() => {});
+    if (vibrate) navigator.vibrate?.(12);
   }
 
   function start(event, id) {
     if (!event.isPrimary || event.button !== 0) return;
     press.current = {
       id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false,
-      touch: event.pointerType === 'touch',
+      touch: event.pointerType === 'touch', horizontal: getComputedStyle(event.currentTarget).touchAction === 'pan-x',
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -233,10 +195,13 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
     const dx = Math.abs(event.clientX - gesture.x);
     const dy = Math.abs(event.clientY - gesture.y);
     if (!gesture.started) {
-      const crossedThreshold = gesture.touch ? dx > 8 && dx > dy * 0.72 : Math.hypot(dx, dy) > 6;
+      const across = gesture.horizontal ? dy : dx;
+      const along = gesture.horizontal ? dx : dy;
+      const crossedThreshold = gesture.touch ? across > 8 && across > along * 0.85 : Math.hypot(dx, dy) > 6;
       if (!crossedThreshold || kit.fitted.includes(gesture.id)) return;
       gesture.started = true;
       setSelected(gesture.id);
+      setHint(false);
       setDragId(gesture.id);
     }
     interaction.current?.drag(gesture.id, event.clientX, event.clientY, gesture.touch);
@@ -247,7 +212,7 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     press.current = null;
     if (!gesture.started) {
-      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 18) pick(gesture.id);
+      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 9) pick(gesture.id);
       return;
     }
     setDragId(null);
@@ -270,8 +235,18 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
     if (press.current) cancel(press.current);
     if (next !== 'menu') lastMode.current = next;
     setMode(next);
+    setSampling(false);
+    selectPart(null);
+    setDrawer('compact');
     setSelectedDecalId(null);
     if (next === 'photo') setPhotoError('');
+  }
+
+  function changeTray(letter) {
+    if (letter === tray) return;
+    if (press.current) cancel(press.current);
+    selectPart(null);
+    setTray(letter);
   }
 
   function selectDecal(decal) {
@@ -298,8 +273,10 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
   }
 
   function editSelectedDecal(changes) {
+    const field = Object.keys(changes)[0];
+    if (selectedDecal[field] === changes[field]) return;
     setKit((previous) => ({ ...previous, decals: previous.decals.map((decal) => decal.id === selectedDecalId
-      ? { ...decal, ...changes } : decal) }));
+      ? { ...decal, ...changes } : decal) }), selectedDecalId + ':' + field);
   }
 
   function changeDecalColor(color) {
@@ -321,18 +298,65 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
     selectDecal(null);
   }
 
+  function stepHistory(type) {
+    const entry = (type === 'undo' ? history.past : history.future).at(-1);
+    if (dialog || photoActive || !entry) return;
+    if (press.current) cancel(press.current);
+    dispatch({ type, place: getPlace() });
+    if (entry.place) {
+      resetPlace(entry.place);
+      interaction.current?.reset(entry.place.view);
+    }
+    setLastFit(null);
+    selectPart(null);
+    selectDecal(null);
+  }
+
+  function keyDown(event) {
+    if (opening || dialog || event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (event.key === 'Escape') { selectPart(null); setSampling(false); }
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || photoActive) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    stepHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+  }
+
+  function removeSelected() {
+    returnedPart.current = selected;
+    setKit((previous) => detachParts(previous, removal));
+    setLastFit(null);
+    setTray(codes[selected][0]);
+    setDrawer('compact');
+    selectPart(null);
+    setDialog(null);
+  }
+
+  useLayoutEffect(() => {
+    if (!returnedPart.current) return;
+    const slot = backRef.current.parentElement.querySelector(`[data-part="${CSS.escape(returnedPart.current)}"]`);
+    slot?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    returnedPart.current = null;
+  }, [kit.fitted]);
+
   // Window listeners and the separate 3D renderer need the latest workbench state.
   useLayoutEffect(() => {
-    actions.current = { move, end, cancel, fitTarget, fit, pick, decalsActive, decals: kit.decals, selectDecal, placeDecal, updateDecal };
+    actions.current = { move, end, cancel, keyDown, fitTarget, fit, pick, decalsActive, decals: visibleDecals, selectDecal, placeDecal, updateDecal };
   });
   useEffect(() => {
     const movePointer = (event) => actions.current.move(event);
     const endPointer = (event) => actions.current.end(event);
     const cancelPointer = (event) => actions.current.cancel(event);
+    const loseFocus = () => { if (press.current) actions.current.cancel(press.current); };
+    const shortcut = (event) => actions.current.keyDown(event);
+    window.addEventListener('keydown', shortcut);
+    window.addEventListener('blur', loseFocus);
     window.addEventListener('pointermove', movePointer, true);
     window.addEventListener('pointerup', endPointer, true);
     window.addEventListener('pointercancel', cancelPointer, true);
     return () => {
+      window.removeEventListener('keydown', shortcut);
+      window.removeEventListener('blur', loseFocus);
       window.removeEventListener('pointermove', movePointer, true);
       window.removeEventListener('pointerup', endPointer, true);
       window.removeEventListener('pointercancel', cancelPointer, true);
@@ -340,10 +364,10 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
   }, []);
 
   function disassemble() {
-    setKit(EMPTY_KIT);
-    setPartOrder(shuffleParts(model.partIds));
+    setDialog(null);
+    dispatch({ type: 'edit', update: () => EMPTY_KIT, place: getPlace() });
+    resetPlace();
     setLastFit(null);
-    setSelected(null);
     interaction.current?.reset();
     changeMode('build');
   }
@@ -379,17 +403,21 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
   ].filter(Boolean).join(' '));
 
   return (
-    <main className="workshop" aria-label={model.name} data-mode={mode}>
+    <main className="workshop" inert={opening} aria-label={model.name} data-mode={mode} data-drawer={drawer}>
+      {!photoActive && <HistoryButtons history={history} onStep={stepHistory} />}
       <aside className="rail" aria-label={MODES.find(({ id }) => id === mode)?.label ?? 'Tools'}>
         <BackButton ref={backRef} onClick={mode === 'menu' ? onBack : () => changeMode('menu')} />
         {mode === 'menu' && <ModeMenu menuRef={menuRef} onMode={changeMode} />}
-        {building && <PartsRail model={model} order={partOrder} fitted={kit.fitted} selected={assemblySelection}
-          thumbnails={assets?.thumbnails ?? {}} dragId={dragId} pick={pick} start={start} reduced={reduced} />}
+        {building && <PartsTray key={revision} model={model} trays={trays} codes={codes} active={tray} onTray={changeTray}
+          drawer={drawer} onDrawer={setDrawer}
+          getScroll={getScroll} saveScroll={saveScroll} kit={kit} selected={assemblySelection}
+          assets={assets} dragId={dragId} pick={pick} start={start} />}
       </aside>
-      {(painting || decalsActive) && <ColorPalette label={painting ? 'Paint' : 'Sticker'} color={paletteColor}
-        savedColors={savedColors} onColor={painting ? setPaintColor : changeDecalColor} onSave={() => onSaveColor(paletteColor)}>
-        {painting && <PaintOpacity opacity={paintOpacity} onOpacity={setPaintOpacity} />}
-      </ColorPalette>}
+      {painting && <PaintStation brush={brush} renderer={assets?.renderer} sampling={sampling}
+        onSample={() => setSampling(!sampling)} onBrush={(paint) => { setBrush(paint); setSampling(false); }}
+        savedColors={savedColors} savedPaints={savedPaints} onSave={onSavePaint} />}
+      {decalsActive && <ColorPalette label="Sticker" color={decalColor}
+        savedColors={savedColors} onColor={changeDecalColor} onSave={() => onSaveColor(decalColor)} />}
       {decalsActive && <div className="sticker-tools">
         <DecalTools shape={decalShape} text={decalText} selected={selectedDecal}
           onShape={(shape) => { setDecalShape(shape); selectDecal(null); }} onText={changeDecalText} />
@@ -399,9 +427,11 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
           data-live={photoCamera.live} data-mirrored={photoCamera.mirrored} />}
         <div className="canvas" aria-label={photoActive ? 'Camera view' : '3D assembly area'}>
           <Workbench3D model={model} mode={mode} liveCamera={photoCamera.live} kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
+            hint={hint} visibleDecals={visibleDecals}
+            initialView={initialView} saveView={saveView}
             lastFit={lastFit} reduced={reduced} selectedDecalId={decalsActive ? selectedDecalId : null}
             actions={actions} interaction={interaction} decalControls={decalControls}
-            onThumbnails={partsReady} onError={renderError} />
+            opening={opening} onReady={partsReady} onError={renderError} />
         </div>
         {photoActive ? (
           <>
@@ -412,20 +442,35 @@ export default function Workbench({ model, savedColors, onSaveColor, onBack }) {
               onClick={capturing ? undefined : takePhoto} />
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
-        ) : <Progress model={model} count={kit.fitted.length} status={modelStatus} />}
-        {building && ready && !error && <ManualBook model={model} assets={assets} spread={manualSpread}
-          onSpreadChange={setManualSpread} reduced={reduced} />}
+        ) : <Progress model={model} count={kit.fitted.length} status={!opening && modelStatus} />}
+        {building && !error && (ready
+          ? <ManualBook model={model} codes={codes} assets={assets} spread={spread}
+            onSpreadChange={setSpread} reduced={reduced} />
+          : <ManualCover model={model} />)}
+        {assemblySelection && !dragId && ready && <PartActions model={model} codes={codes} kit={kit} id={selected}
+          hint={hint} toggleHint={() => setHint(!hint)} onInspect={() => setDialog('inspect')}
+          onRemove={() => removal.length > 1 ? setDialog('remove') : removeSelected()} onClose={() => selectPart(null)} />}
         {decalsActive && selectedDecal && <DecalControls key={selectedDecal.id} ref={decalControls}
           decal={selectedDecal} interaction={interaction} onUpdate={updateDecal} onRemove={removeDecal} />}
-        {(fitTarget || canDisassemble) && <div className="stage-actions">
-          {fitTarget && <button className="keyboard-fit" type="button" onClick={() => fit(fitTarget)}>
-            Fit {model.parts[fitTarget].name.toLowerCase()}
+        {(keyboardTarget || mode === 'menu') && <div className="stage-actions">
+          {keyboardTarget && <button className="keyboard-fit" type="button" onClick={() => fit(keyboardTarget)}>
+            Fit {model.parts[keyboardTarget].name.toLowerCase()}
           </button>}
-          {canDisassemble && <IconButton icon={DisassembleIcon} label="Disassemble" showLabel onClick={disassemble}
+          {mode === 'menu' && <IconButton icon={Scan} label="Reset View" showLabel
+            onClick={() => interaction.current?.reset()} />}
+          {mode === 'menu' && navigator.vibrate && <IconButton icon={Vibrate} label="Vibration" showLabel
+            aria-pressed={vibrate} onClick={() => {
+              setVibrate(!vibrate);
+              try { localStorage.setItem('kito:vibrate', String(!vibrate)); } catch { /* Session only. */ }
+              if (!vibrate) navigator.vibrate(12);
+            }} />}
+          {canDisassemble && <IconButton icon={DisassembleIcon} label="Disassemble" showLabel onClick={() => setDialog('disassemble')}
             title="Return all parts to the tray and clear paint and stickers" />}
         </div>}
         <audio ref={snapAudio} src={partSnap} preload="auto" hidden />
       </div>
+      {dialog && <PartDialog type={dialog} model={model} codes={codes} kit={kit} id={selected} assets={assets}
+        removal={removal} onClose={() => setDialog(null)} onConfirm={dialog === 'disassemble' ? disassemble : removeSelected} />}
     </main>
   );
 }

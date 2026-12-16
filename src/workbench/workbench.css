@@ -21,7 +21,7 @@
   --tool-side-bottom: max(8px, env(safe-area-inset-bottom));
   isolation: isolate;
 }
-.workshop:is([data-mode="paint"], [data-mode="stickers"])::before,
+.workshop[data-mode="stickers"]::before,
 .workshop[data-mode="stickers"]::after {
   content: '';
   position: absolute;
@@ -30,7 +30,7 @@
   width: var(--palette-width);
   pointer-events: none;
 }
-.workshop:is([data-mode="paint"], [data-mode="stickers"])::before {
+.workshop[data-mode="stickers"]::before {
   left: 0;
   box-shadow: 2px 0 8px rgb(19 27 21 / 16%);
 }
@@ -78,42 +78,6 @@
   box-shadow: inset 0 0 0 3px #373e37, inset 0 0 0 4px #f4f1e6;
 }
 .camera-source:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
-
-.part-scroll { padding: 3px 8px 16px; overflow-anchor: none; }
-.part-scroll:empty { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .part-scroll { scroll-behavior: smooth; }
-}
-
-.part {
-  position: relative;
-  width: 100%;
-  height: 112px;
-  margin: 0 0 4px;
-  display: grid;
-  place-items: center;
-  padding: 4px 8px;
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  text-align: center;
-  touch-action: pan-y;
-  -webkit-tap-highlight-color: transparent;
-  cursor: grab;
-}
-
-.part:focus-visible { outline-color: var(--accent-light); outline-offset: -2px; }
-.part:hover, .part[aria-pressed="true"] { background: var(--rail-raised); }
-.part[data-dragging="true"] { cursor: grabbing; }
-.part img {
-  width: 124px;
-  max-width: 100%;
-  height: 80px;
-  object-fit: contain;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 35%));
-  pointer-events: none;
-}
-.part[data-dragging="true"] img { opacity: 0.34; }
 
 .stage {
   position: absolute;
@@ -175,6 +139,9 @@
 }
 .stage-actions button { pointer-events: auto; }
 .workshop[data-mode="menu"] .stage-actions {
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: clamp(24px, 6vw, 72px);
   bottom: max(24px, calc(12px + env(safe-area-inset-bottom)));
 }
 .model-status, .photo-status {
@@ -183,24 +150,6 @@
   font-size: 13px;
   line-height: 20px;
   text-align: center;
-}
-.paint-opacity {
-  display: grid;
-  flex: none;
-  justify-items: center;
-  width: calc(100% - 12px);
-  margin-inline: auto;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.paint-opacity input {
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  accent-color: #fff;
-  cursor: ew-resize;
 }
 .keyboard-fit {
   display: inline-flex;
@@ -509,9 +458,6 @@
   .workshop { --rail-width: 104px; --icon-button-size: clamp(44px, 8.5vh, 56px); }
   .workshop[data-mode="menu"] { --rail-width: 78px; }
   .workshop:is([data-mode="paint"], [data-mode="stickers"]) { --palette-width: 74px; }
-  .part-scroll { padding-inline: 4px; }
-  .part { height: 96px; padding: 4px; }
-  .part img { width: 92px; height: 64px; }
   .build-head { inset: 22px 76px auto; gap: 8px; }
   .workshop[data-mode="stickers"] .build-head { inset-inline: 90px; }
   .build-head h1 { font-size: clamp(15px, 4.4vw, 17px); line-height: 22px; }

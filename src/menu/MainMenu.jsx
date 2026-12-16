@@ -1,13 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { LibraryBig, Wrench } from 'lucide-react';
+import { Box, LibraryBig, PackageOpen, RotateCcw, Wrench } from 'lucide-react';
 import logo from '../assets/logo.svg';
 import IconButton from '../ui/IconButton.jsx';
 import KitBox from './KitBox.jsx';
+import { readProgress } from '../workbench/kit.js';
 
 const initialAngle = 19;
 const wrapAngle = (degrees) => ((degrees % 360) + 360) % 360;
 
-function Turntable({ model }) {
+function Turntable({ model, table }) {
   const [angle, setAngle] = useState(initialAngle);
   const drag = useRef(null);
 
@@ -38,7 +39,7 @@ function Turntable({ model }) {
   }
 
   return (
-    <div className="turntable" role="slider" tabIndex={0} aria-label={'Rotate ' + model.name}
+    <div ref={table} className="turntable" role="slider" tabIndex={0} aria-label={'Rotate ' + model.name}
       aria-valuemin={0} aria-valuemax={359} aria-valuenow={Math.floor(angle)} aria-valuetext={Math.floor(angle) + '°'}
       onPointerDown={start} onPointerMove={rotate} onLostPointerCapture={() => { drag.current = null; }}
       onKeyDown={keyRotate}>
@@ -52,15 +53,30 @@ function Turntable({ model }) {
 }
 
 export default function MainMenu({ model, onCollections, onBuild }) {
+  const table = useRef(null);
+  const { started, completed } = readProgress(model);
+  const label = completed ? 'View Model' : started ? 'Continue Building' : 'Open Box';
+  function openBox() {
+    const box = table.current.querySelector('.box-perspective');
+    const rect = box.getBoundingClientRect();
+    onBuild(completed, {
+      angle: parseFloat(box.style.getPropertyValue('--box-angle')),
+      x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, width: rect.width,
+    });
+  }
   return (
     <main className="main-menu" aria-label="Main menu">
       <img className="game-logo" src={logo} alt="Kito" width={1012} height={366} draggable={false} />
+      {started && <button type="button" className="replay-opening" onClick={openBox}>
+        <RotateCcw size={16} /> Replay opening
+      </button>}
       <section className="model-showcase" aria-label={model.name}>
         <div className="wrap menu-layout">
-          <div className="menu-display"><Turntable model={model} /></div>
+          <div className="menu-display"><Turntable model={model} table={table} /></div>
           <nav className="menu-actions" aria-label="Main menu">
             <IconButton icon={LibraryBig} label="My Collections" showLabel onClick={onCollections} />
-            <IconButton icon={Wrench} label="Build" showLabel onClick={onBuild} />
+            <IconButton icon={completed ? Box : started ? Wrench : PackageOpen} label={label} showLabel
+              onClick={started ? () => onBuild(completed) : openBox} />
           </nav>
         </div>
       </section>

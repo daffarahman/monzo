@@ -171,9 +171,14 @@
   padding: 0 16px max(4.2dvh, env(safe-area-inset-bottom));
 }
 .menu-actions .icon-button {
-  min-width: 104px;
+  min-width: min(29vw, 104px);
+  white-space: nowrap;
   gap: 8px;
   font-size: clamp(14px, 1.25vw, 18px);
+}
+@media (max-width: 380px) {
+  .menu-actions { padding-inline: 0; gap: 24px; }
+  .menu-actions .icon-button { font-size: 13px; }
 }
 .menu-actions .icon-button-face {
   width: clamp(48px, 8.6dvh, 76px);

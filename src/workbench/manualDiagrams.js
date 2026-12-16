@@ -209,7 +209,14 @@ export function createManualDiagrams(model, { meshes, renderer }) {
       for (const step of steps) {
         if (signal.aborted) return;
         if (cache.has(step)) continue;
-        const page = await render(step, true);
+        let page;
+        try {
+          page = await render(step, true);
+        } catch (error) {
+          // Closing a workbench can release WebGL while the readback is pending.
+          if (signal.aborted || renderer.getContext().isContextLost()) return;
+          throw error;
+        }
         if (!signal.aborted) remember(step, page);
       }
     },

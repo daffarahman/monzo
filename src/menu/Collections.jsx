@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
 import BackButton from '../ui/BackButton.jsx';
-import { readKit } from '../workbench/kit.js';
+import { readProgress } from '../workbench/kit.js';
 import KitBox from './KitBox.jsx';
 
 function ModelDetail({ model, selected, headingRef, onSelect }) {
@@ -52,7 +52,7 @@ export default function Collections({ models, selected, detail, onNavigate, onSe
         headingRef={headingRef} onSelect={onSelect} /> : (
         <ul className="collection-grid">
           {models.map((model) => {
-            const completed = readKit(model).fitted.length === model.partIds.length;
+            const { completed } = readProgress(model);
             return (
               <li key={model.slug}>
                 <a className="collection-model" href={`/my-collections/${model.slug}`}

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
@@ -6,8 +6,10 @@ import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
 import { findModel, models } from '../models/index.js';
 import MainMenu from './menu/MainMenu.jsx';
+import BoxOpening from './menu/BoxOpening.jsx';
 import Collections from './menu/Collections.jsx';
-import { SAVED_COLORS_KEY, readSavedColors, saveSavedColors } from './workbench/kit.js';
+import { SAVED_COLORS_KEY, SAVED_PAINTS_KEY, readProgress, readSavedColors, readSavedPaints, savePaints, saveSavedColors } from './workbench/kit.js';
+import { samePaint } from './workbench/finishes.js';
 import './style.css';
 import './menu/menu.css';
 
@@ -24,10 +26,25 @@ function readSelection() {
   }
 }
 
+function BuildSession({ model, origin, ...props }) {
+  // Check once per visit. Removing the last part must leave Undo accessible.
+  const [opening, setOpening] = useState(() => !!origin || !readProgress(model).started);
+  const finishOpening = useCallback(() => setOpening(false), []);
+  return <>
+    <Suspense fallback={<main aria-busy="true" aria-label={model.name} />}>
+      <Workbench model={model} opening={opening} {...props} />
+    </Suspense>
+    {opening && <BoxOpening model={model} origin={origin} onFinish={finishOpening} />}
+  </>;
+}
+
 function App() {
   const [url, setUrl] = useState(() => new URL(window.location.href));
   const [selection, setSelection] = useState(readSelection);
+  const [viewModel, setViewModel] = useState(false);
   const [savedColors, setSavedColors] = useState(() => readSavedColors(models));
+  const [savedPaints, setSavedPaints] = useState(readSavedPaints);
+  const [origin, setOrigin] = useState(null);
   const path = url.pathname.replace(/\/$/, '');
   const building = path === '/build';
   const collectionRoute = /^\/my-collections(?:\/([^/]+))?$/.exec(path);
@@ -37,13 +54,18 @@ function App() {
   const model = requested || selection;
 
   useEffect(() => {
-    const followHistory = () => setUrl(new URL(window.location.href));
+    const followHistory = () => {
+      setOrigin(null);
+      setViewModel(false);
+      setUrl(new URL(window.location.href));
+    };
     window.addEventListener('popstate', followHistory);
     return () => window.removeEventListener('popstate', followHistory);
   }, []);
 
   useEffect(() => {
     function syncColors(event) {
+      if (event.key === SAVED_PAINTS_KEY) setSavedPaints(readSavedPaints());
       if (event.key !== SAVED_COLORS_KEY) return;
       const colors = readSavedColors(models);
       setSavedColors((previous) => colors.every((color) => previous.includes(color))
@@ -92,20 +114,29 @@ function App() {
     setSavedColors((previous) => previous.includes(color) ? previous : [...previous, color]);
   }
 
+  function savePaint(paint) {
+    saveColor(paint.color);
+    if (savedPaints.some((p) => samePaint(p, paint))) return;
+    const next = [paint, ...savedPaints];
+    setSavedPaints(next);
+    savePaints(next);
+  }
+
   if (building) {
-    return (
-      <Suspense fallback={<main aria-busy="true" aria-label={model.name} />}>
-        <Workbench key={model.slug} model={model} savedColors={savedColors} onSaveColor={saveColor}
-          onBack={() => navigate('/')} />
-      </Suspense>
-    );
+    return <BuildSession key={model.slug} model={model} origin={origin} viewModel={viewModel}
+      savedColors={savedColors} onSaveColor={saveColor} savedPaints={savedPaints} onSavePaint={savePaint}
+      onBack={() => navigate('/')} />;
   }
   if (inCollections) {
     return <Collections models={models} selected={selection} detail={collectionModel}
       onNavigate={navigate} onSelect={selectModel} onBack={() => backTo(collectionModel ? collectionsPath : '/')} />;
   }
   return <MainMenu model={selection} onCollections={() => navigate(collectionsPath)}
-    onBuild={() => navigate(buildUrl(selection))} />;
+    onBuild={(completed, origin) => {
+      setOrigin(origin);
+      setViewModel(completed);
+      navigate(buildUrl(selection));
+    }} />;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
